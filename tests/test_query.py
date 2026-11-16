@@ -1,0 +1,66 @@
+"""Search-box query language and refinement. Parser tests always run; DB parts skip without data."""
+import pytest
+
+from docai.search import ParsedQuery, parse_query, part_variants
+
+
+def test_parse_query_operators():
+    pq = parse_query('airbag sale "placing on the market" -recital -"motor vehicle" source:"AI Act" '
+                     '-source:dsa lang:LV in:art 5(1) -in:Recitals type:article -type:annex e.g:x')
+    assert pq.text == "airbag sale e.g:x"
+    assert pq.phrases == ["placing on the market"]
+    assert pq.exclude == ["recital", "motor vehicle"]
+    assert pq.sources == ["AI Act"] and pq.not_sources == ["dsa"]
+    assert pq.langs == ["lv"]
+    assert pq.parts == ["art 5(1)"] and pq.not_parts == ["Recitals"]
+    assert pq.kinds == ["operative"] and pq.not_kinds == ["annex"]
+
+
+def test_plain_question_unchanged():
+    assert parse_query("Can airbags be sold to consumers?") == ParsedQuery(
+        text="Can airbags be sold to consumers?", words=["airbags", "sold", "consumers"])
+
+
+def test_part_variants():
+    assert "Art. 5" in part_variants("article 5")
+    assert "Art. 5" in part_variants("5. pants")
+    assert {"Chapter 3", "Chapter III"} <= set(part_variants("chapter 3"))
+    assert "Annex II" in part_variants("annex 2")
+
+
+def _ready() -> bool:
+    try:
+        from docai.db import conn
+        with conn() as c:
+            return c.execute("SELECT count(*) AS n FROM source.documents WHERE source_id='eu-gdpr'").fetchone()["n"] > 0
+    except Exception:
+        return False
+
+
+db = pytest.mark.skipif(not _ready(), reason="database with eu-gdpr not available")
+
+
+@db
+def test_operators_only_lists_part_in_order():
+    from docai.search import search
+    r = search('source:gdpr in:"art 6" lang:en', limit=10)
+    assert r["mode"] == "filter"
+    assert [x["path"] for x in r["results"]] == ["Art. 6(1)", "Art. 6(2)", "Art. 6(3)", "Art. 6(4)"]
+
+
+@db
+def test_phrase_exclusion_and_refine_are_strict():
+    from docai.search import search
+    r = search('consent "freely given" source:gdpr -type:recital', mode="keyword", limit=20)
+    assert r["results"] and all("freely given" in x["text"].lower() and x["level"] != "recital" for x in r["results"])
+    base = search("consent source:gdpr", mode="keyword", limit=40)["results"]
+    ref = search("consent source:gdpr", mode="keyword", limit=40, refine='withdraw -"child"')["results"]
+    assert 0 < len(ref) < len(base)
+    assert all("withdr" in x["text"].lower() and "child" not in x["text"].lower() for x in ref)
+
+
+@db
+def test_within_is_case_and_spelling_tolerant_and_not_prefix():
+    from docai.search import Scope, Within, search
+    r = search("processing", Scope(source_ids=["eu-gdpr"], within=[Within(path="article 5")]), mode="keyword", limit=20)
+    assert r["results"] and all(x["path"].startswith("Art. 5(") or x["path"] == "Art. 5" for x in r["results"])

@@ -36,6 +36,8 @@ class Scope(BaseModel):
     exclude_clause_ids: list[int] = Field(default_factory=list, description="e.g. results already seen")
     exclude_tags: list[str] = Field(default_factory=list)
     exclude_paths: list[str] = Field(default_factory=list, description="path prefixes to drop, e.g. 'Recitals'")
+    kinds: list[Literal["operative", "recital", "annex"]] = Field(
+        default_factory=list, description="only these kinds of text; empty = all. operative = articles and their parts")
     as_of: date | None = Field(None, description="read the law as it stood on this date; default = current")
 
 
@@ -68,8 +70,9 @@ def scope_sql(s: Scope, c: str = "c", d: str = "d") -> tuple[str, list]:
                 conds.append(f"{d}.id = %s")
                 p.append(x.doc_id)
             if x.path:
-                conds.append(f"({c}.path = %s OR %s = ANY({c}.ancestors) OR {c}.path LIKE %s)")
-                p += [x.path, x.path, x.path + "#%"]
+                sql, pp = part_sql(x.path, c)
+                conds.append(sql)
+                p += pp
             if conds:
                 ors.append("(" + " AND ".join(conds) + ")")
         if ors:
@@ -87,9 +90,59 @@ def scope_sql(s: Scope, c: str = "c", d: str = "d") -> tuple[str, list]:
         w.append(f"NOT ({d}.tags && %s)")
         p.append(s.exclude_tags)
     for path in s.exclude_paths:
-        w.append(f"NOT ({c}.path = %s OR %s = ANY({c}.ancestors))")
-        p += [path, path]
+        sql, pp = part_sql(path, c)
+        w.append(f"NOT {sql}")
+        p += pp
+    if s.kinds and set(s.kinds) != ALL_KINDS:
+        w.append(kinds_sql(c)); p.append(list(s.kinds))
     return " AND ".join(w), p
+
+
+ALL_KINDS = {"operative", "recital", "annex"}
+
+
+def kinds_sql(c: str = "c") -> str:
+    """Kind of a clause: recital, annex (anything under an annex) or operative (articles and their parts)."""
+    return (f"(CASE WHEN {c}.level IN ('recital','recitals') THEN 'recital' "
+            f"WHEN {c}.path LIKE 'Annex%%' THEN 'annex' ELSE 'operative' END) = ANY(%s)")
+
+
+ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX", 10: "X", 11: "XI",
+         12: "XII", 13: "XIII", 14: "XIV", 15: "XV", 16: "XVI", 17: "XVII", 18: "XVIII", 19: "XIX", 20: "XX"}
+_PART_WORDS = [(r"art(?:icle|\.)?|pants|panta|p\.", "Art."), (r"chap(?:ter|\.)?|nodaļa|nod\.", "Chapter"),
+               (r"sec(?:tion|\.)?|sadaļa", "Section"), (r"annex|pielikums", "Annex"), (r"recital|preambula", "Recital"),
+               (r"title|tit\.", "Title"), (r"point|pt\.?|punkts", "Pt"), (r"transitional|pārejas", "Transitional")]
+
+
+def part_variants(text: str) -> list[str]:
+    """'article 5' / 'art 5' / '5. pants' → 'Art. 5'; 'chapter 3' → 'Chapter 3' and 'Chapter III'."""
+    t = " ".join(text.strip().split())
+    out = [t]
+    m = re.match(r"^(\w+\.?)\s*(.*)$", t, re.I) if t else None
+    lv = re.match(r"^(\d+\w*)\.?\s+(pants|panta|nodaļa|pielikums|punkts)$", t, re.I)
+    if lv:
+        m = re.match(r"^(\w+)\s*(.*)$", f"{lv[2]} {lv[1]}")
+    if m:
+        for pat, canon in _PART_WORDS:
+            if re.fullmatch(pat, m[1], re.I):
+                rest = m[2].strip()
+                out.append(f"{canon} {rest}".strip())
+                n = re.match(r"^(\d+)(.*)$", rest)
+                if canon in ("Chapter", "Title", "Annex", "Section") and n and int(n[1]) in ROMAN:
+                    out.append(f"{canon} {ROMAN[int(n[1])]}{n[2]}")
+                break
+    return list(dict.fromkeys(out))
+
+
+def part_sql(text: str, c: str = "c") -> tuple[str, list]:
+    """Clause is that part or inside it: path or an ancestor equals it, continues it ('Art. 5' → 'Art. 5(1)')
+    or ends with it ('Chapter 4' inside 'Title XII Chapter 4'). Case-insensitive; never 'Art. 5' → 'Art. 50'."""
+    ors, p = [], []
+    for v in part_variants(text):
+        rx = r"(^|\s)" + re.escape(v.lower()) + r"($|[\s(#¶])"
+        ors.append(f"(lower({c}.path) ~ %s OR EXISTS (SELECT 1 FROM unnest({c}.ancestors) a WHERE lower(a) ~ %s))")
+        p += [rx, rx]
+    return "(" + " OR ".join(ors) + ")", p
 
 
 STOP = set("""a an and any are as at be by can do does for from has have how i if in into is it its may must
@@ -121,6 +174,143 @@ def _tsquery(q: str, op: str = "|") -> str | None:
     return f" {op} ".join(terms[:24]) or None
 
 
+# ── query language (Google-like) ─────────────────────────────────────────────────────────────────────────
+# free words      approximate: word forms + meaning, ranked            airbag sale consumers
+# "exact phrase"  must appear as written (any case)                     "placing on the market"
+# -word -"phrase" must not appear                                       -recital  -"motor vehicle"
+# source:X        only that law (id or short title); -source:X drops it  source:gdpr  source:"AI Act"
+# lang:lv         only that language                                    lang:en
+# in:"Art. 5"     only inside that part (article, chapter, annex...)    in:"Chapter III"  in:"annex 2"
+# type:recital    only that kind of text: article | recital | annex     -type:recital
+_TOKEN = re.compile(r'(?P<neg>-)?(?:(?P<key>[A-Za-z]+):)?(?:"(?P<q>[^"]*)"?|(?P<w>[^\s"]+))')
+KEYS = {"source": "source", "src": "source", "law": "source", "lang": "lang", "language": "lang",
+        "in": "in", "within": "in", "part": "in", "type": "type", "is": "type", "kind": "type"}
+TYPES = {"article": "operative", "articles": "operative", "art": "operative", "operative": "operative",
+         "recital": "recital", "recitals": "recital", "annex": "annex", "annexes": "annex"}
+
+
+class ParsedQuery(BaseModel):
+    text: str = ""                                     # free words, for ranking
+    words: list[str] = Field(default_factory=list)     # free words (lowercase, stop words dropped)
+    phrases: list[str] = Field(default_factory=list)   # must contain
+    exclude: list[str] = Field(default_factory=list)   # must not contain (words or phrases)
+    sources: list[str] = Field(default_factory=list)
+    not_sources: list[str] = Field(default_factory=list)
+    langs: list[str] = Field(default_factory=list)
+    parts: list[str] = Field(default_factory=list)
+    not_parts: list[str] = Field(default_factory=list)
+    kinds: list[str] = Field(default_factory=list)
+    not_kinds: list[str] = Field(default_factory=list)
+
+
+# in:art 5 / in:chapter III (unquoted) → in:"art 5"
+_BARE_PART = re.compile(r'(?<!\S)(-?(?:in|within|part):)((?:art(?:icle)?|chapter|chap|section|annex|recital|title|pt|point)'
+                        r'\.?)\s+([0-9IVXLC]+[a-z]?(?:\(\w+\))*)(?=\s|$)', re.I)
+
+
+def parse_query(q: str) -> ParsedQuery:
+    pq, free = ParsedQuery(), []
+    q = _BARE_PART.sub(lambda m: f'{m[1]}"{m[2]} {m[3]}"', q or "")
+    for m in _TOKEN.finditer(q):
+        neg, key, val = bool(m["neg"]), m["key"], (m["q"] if m["q"] is not None else m["w"]) or ""
+        val = " ".join(val.split())
+        k = KEYS.get((key or "").lower())
+        if key and not k:                       # 'e.g:' or 'http:' — not an operator, keep as text
+            val, quoted = f"{key}:{val}", False
+        else:
+            quoted = m["q"] is not None
+        if not val:
+            continue
+        if k == "source":
+            (pq.not_sources if neg else pq.sources).append(val)
+        elif k == "lang":
+            pq.langs.append(val.lower()[:2])
+        elif k == "in":
+            (pq.not_parts if neg else pq.parts).append(val)
+        elif k == "type" and val.lower() in TYPES:
+            (pq.not_kinds if neg else pq.kinds).append(TYPES[val.lower()])
+        elif neg:
+            pq.exclude.append(val)
+        elif quoted:
+            pq.phrases.append(val)
+        else:
+            free.append(val)
+    pq.text = " ".join(free)
+    pq.words = [w for w in re.findall(r"\w+", pq.text.lower()) if len(w) > 2 and w not in STOP and not w.isdigit()]
+    return pq
+
+
+def _phrase_rx(p: str) -> str:
+    """Whole words/phrase, any case, any whitespace between words."""
+    return r"(^|[^[:alnum:]_])" + r"\s+".join(re.escape(w) for w in p.lower().split()) + r"($|[^[:alnum:]_])"
+
+
+def _word_rx(w: str) -> str:
+    """A word in any of its forms: starts with the stem ('consumers' → consum…)."""
+    w = w.lower()
+    return r"(^|[^[:alnum:]_])" + re.escape(_stem(w) if len(w) >= 5 else w)
+
+
+def query_sql(pq: ParsedQuery, c, words_required: bool = False, c_alias: str = "c", d: str = "d") -> tuple[str, list]:
+    """Text conditions of a parsed query (phrases, exclusions, operators) as SQL. Free words become required
+    only for refinement (words_required); otherwise they rank."""
+    w, p = [], []
+    for ph in pq.phrases:
+        w.append(f"{c_alias}.full_text ~* %s"); p.append(_phrase_rx(ph))
+    if words_required:
+        for x in pq.words:
+            w.append(f"{c_alias}.full_text ~* %s"); p.append(_word_rx(x))
+    for x in pq.exclude:
+        w.append(f"{c_alias}.full_text !~* %s"); p.append(_phrase_rx(x) if " " in x else _word_rx(x))
+    for vals, neg in ((pq.sources, False), (pq.not_sources, True)):
+        if vals:
+            ids = resolve_sources(c, vals)
+            w.append(f"{'NOT ' if neg else ''}({d}.source_id = ANY(%s))"); p.append(ids)
+    if pq.langs:
+        w.append(f"{d}.language = ANY(%s)"); p.append(pq.langs)
+    if pq.parts:
+        ors = [part_sql(x, c_alias) for x in pq.parts]
+        w.append("(" + " OR ".join(o[0] for o in ors) + ")"); p += [v for o in ors for v in o[1]]
+    for x in pq.not_parts:
+        sql, pp = part_sql(x, c_alias); w.append(f"NOT {sql}"); p += pp
+    kinds = set(pq.kinds or ALL_KINDS) - set(pq.not_kinds)
+    if kinds != ALL_KINDS:
+        w.append(kinds_sql(c_alias)); p.append(sorted(kinds))
+    return " AND ".join(w), p
+
+
+def resolve_sources(c, names: list[str]) -> list[str]:
+    """source:gdpr / source:"AI Act" / source:eu-ai-act → manifest ids (id or short title, then partial)."""
+    out = []
+    for n in names:
+        rows = c.execute("""SELECT DISTINCT source_id FROM source.documents WHERE valid_to IS NULL AND
+                              (lower(source_id) = lower(%s) OR lower(short_title) = lower(%s))""", (n, n)).fetchall()
+        if not rows:
+            like = "%" + n.replace("%", "").replace("_", "\\_") + "%"
+            rows = c.execute("""SELECT DISTINCT source_id FROM source.documents WHERE valid_to IS NULL AND
+                                  (source_id ILIKE %s OR short_title ILIKE %s OR title ILIKE %s)""",
+                             (like, like, like)).fetchall()
+        out += [r["source_id"] for r in rows] or [f"(none:{n})"]
+    return out
+
+
+def describe(pq: ParsedQuery) -> list[dict]:
+    """How the query was understood, for the UI's chips."""
+    out = []
+    if pq.text:
+        out.append({"kind": "words", "value": pq.text})
+    out += [{"kind": "phrase", "value": x} for x in pq.phrases]
+    out += [{"kind": "exclude", "value": x} for x in pq.exclude]
+    out += [{"kind": "source", "value": x} for x in pq.sources]
+    out += [{"kind": "not_source", "value": x} for x in pq.not_sources]
+    out += [{"kind": "lang", "value": x} for x in pq.langs]
+    out += [{"kind": "in", "value": x} for x in pq.parts]
+    out += [{"kind": "not_in", "value": x} for x in pq.not_parts]
+    out += [{"kind": "type", "value": x} for x in pq.kinds]
+    out += [{"kind": "not_type", "value": x} for x in pq.not_kinds]
+    return out
+
+
 SNIPPET = 1200
 
 
@@ -148,17 +338,38 @@ def citation(r: dict) -> str:
 
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
            level: Literal["clause", "document"] = "clause", limit: int = 10,
-           collapse_languages: bool = True, client: str = "api", keyword_weight: float | None = None) -> dict:
+           collapse_languages: bool = True, client: str = "api", keyword_weight: float | None = None,
+           refine: str | None = None) -> dict:
+    """`query` understands the query language above; `refine` narrows the same results further: every word in it
+    must appear (in any word form), plus its phrases, exclusions and operators."""
     t0 = time.monotonic()
     scope = scope or Scope()
+    pq, rq = parse_query(query), parse_query(refine or "")
     where, params = scope_sql(scope)
+    # what ranks: free words, else the quoted phrases
+    rank_q = pq.text or " ".join(pq.phrases)
     pool_n = max(50, limit * 5)
     ranked: dict[int, float] = {}
     matched: dict[int, list[str]] = {}
     notes: list[str] = []
 
     with conn() as c:
-        if mode in ("hybrid", "keyword") and _tsquery(query):
+        for q_, req in ((pq, False), (rq, True)):
+            sql, pp = query_sql(q_, c, words_required=req)
+            if sql:
+                where += " AND " + sql; params += pp
+        if not rank_q.strip() or not (_tsquery(rank_q) or mode != "keyword"):
+            # only operators (e.g. source:gdpr in:"Art. 5"): list matching clauses in document order
+            for r in c.execute(f"""SELECT c.id FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id
+                                   WHERE c.is_unit AND {where} ORDER BY d.source_id, d.language, c.ord LIMIT %s""",
+                               [*params, pool_n]):
+                ranked[r["id"]] = 1 / (60 + len(ranked))
+                matched[r["id"]] = ["filter"]
+            mode_used = "filter"
+        else:
+            mode_used = mode
+        query_for_rank = rank_q
+        if mode_used != "filter" and mode in ("hybrid", "keyword") and _tsquery(query_for_rank):
             # all terms first (precise); in hybrid, loosen to any term only for pure keyword mode
             rows = []
             for op in (("&", "|") if mode == "keyword" else ("&",)):
@@ -167,16 +378,16 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                                to_tsquery('simple', %s) q
                         WHERE c.is_unit AND c.tsv @@ q AND {where}
                         ORDER BY ts_rank_cd(c.tsv, q, 1|32) DESC LIMIT %s""",
-                    [_tsquery(query, op), *params, pool_n]).fetchall()
+                    [_tsquery(query_for_rank, op), *params, pool_n]).fetchall()
                 if len(rows) >= 3:
                     break
             kw = 1.0 if mode == "keyword" else (KEYWORD_WEIGHT if keyword_weight is None else keyword_weight)
             for rank, r in enumerate(rows):
                 ranked[r["id"]] = ranked.get(r["id"], 0) + kw / (60 + rank)
                 matched.setdefault(r["id"], []).append("keyword")
-        if mode in ("hybrid", "semantic"):
+        if mode_used != "filter" and mode in ("hybrid", "semantic"):
             try:
-                qv = embed.embed_query(query)
+                qv = embed.embed_query(query_for_rank)
                 c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
                 c.execute("SET LOCAL hnsw.ef_search = 200")
                 rows = c.execute(
@@ -193,7 +404,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             except embed.EmbedUnavailable as e:
                 notes.append(f"semantic search unavailable, keyword only: {e}")
 
-        if ranked and RECITAL_WEIGHT != 1:
+        if ranked and RECITAL_WEIGHT != 1 and mode_used != "filter":
             for r in c.execute("SELECT id FROM clause.clauses WHERE id = ANY(%s) AND level='recital'", (list(ranked),)):
                 ranked[r["id"]] *= RECITAL_WEIGHT
         ids = sorted(ranked, key=ranked.get, reverse=True)
@@ -223,13 +434,13 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             continue
         seen.add(key)
         src, view = links.clause_links(sources.get(r["doc_id"]), r["doc_id"], r["id"], r["path"], r["page_start"],
-                                       query)
+                                       " ".join(x for x in (query, refine) if x))
         results.append({
             "clause_id": r["id"], "doc_id": r["doc_id"], "source_id": r["source_id"], "language": r["language"],
             "doc_title": r["title"], "short_title": r["short_title"], "jurisdiction": r["jurisdiction"],
             "doc_type": r["doc_type"], "level": r["level"], "label": r["label"],
             "path": r["path"], "heading": r["heading"], "context": r["context"],
-            "text": _snippet(r["full_text"], query),
+            "text": _snippet(r["full_text"], " ".join([rank_q, rq.text, *rq.phrases])),
             "page_start": r["page_start"], "page_end": r["page_end"], "citation": citation(r),
             "score": round(ranked[cid], 5), "matched_by": matched.get(cid, []),
             "source": src, "viewer_url": view,
@@ -239,9 +450,10 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
 
     ms = int((time.monotonic() - t0) * 1000)
     log_query(client, "search", {"query": query, "scope": scope.model_dump(mode="json", exclude_defaults=True),
-                                 "mode": mode, "level": level, "limit": limit},
+                                 "mode": mode, "level": level, "limit": limit, "refine": refine},
               [r["clause_id"] for r in results], ms)
-    return {"query": query, "mode": mode, "count": len(results), "results": results, "notes": notes, "ms": ms}
+    return {"query": query, "refine": refine, "mode": mode_used, "count": len(results), "results": results,
+            "understood": describe(pq), "refine_understood": describe(rq), "notes": notes, "ms": ms}
 
 
 def log_query(client: str, tool: str, args: dict, result_ids: list[int], ms: int | None = None) -> None:

@@ -90,6 +90,25 @@ The web reader (`/#doc/{id}/c/{clause}?q=…`) shows:
 Search results are grouped by document. Each hit shows its level (article, paragraph, recital…) and why it matched
 (exact words, meaning or both). Long clauses start their snippet at the first matching word.
 
+## Search syntax and refining
+
+The search box works like a web search engine; the same syntax works over REST (`query`, `refine`) and in the MCP `search` tool:
+
+| Write | Means |
+|---|---|
+| `airbag sale consumers` | plain words: any word form plus same-meaning text (also across languages), ranked |
+| `"placing on the market"` | exact phrase, must appear |
+| `-recital`, `-"motor vehicle"` | must not appear |
+| `source:gdpr`, `source:"AI Act"`, `-source:dsa` | only / not this law (id or short title) |
+| `lang:lv` | only that language |
+| `in:"Art. 5"`, `in:chapter 3`, `in:"5. pants"` | only inside that part (case and spelling tolerant; `Art. 5` never matches `Art. 50`) |
+| `type:article`, `-type:recital` | only / without articles, recitals, annexes |
+
+Only operators and no words (`source:gdpr in:"Art. 6"`) lists that text in document order. **Refine** (the second box above
+the results) narrows the same search: every word in it must appear, with the same phrases, exclusions and operators.
+The UI filter pills (Laws, Language, Parts, Matching) set the scope; each (i) bubble explains its part with clickable
+examples. Searches are linkable: `/#search?q=…&r=…`.
+
 ## How refetching is avoided
 
 1. URLs are normalized and stored once in `crawl.urls`.

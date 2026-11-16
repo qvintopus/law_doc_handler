@@ -89,6 +89,121 @@
              -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 
+  /* search bar, filters, refine */
+  #search { position: relative; }
+  .sbar { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 28px; padding: 5px 6px 5px 16px; box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 4px 18px rgb(0 0 0 / .05);
+          transition: border-color .15s, box-shadow .15s; }
+  .sbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .sbar input { flex: 1; border: 0; background: none; padding: 9px 4px; font-size: 17px; outline: none; min-width: 0; }
+  .sbar .go { background: var(--accent); color: var(--panel); border: 0; border-radius: 22px; padding: 9px 20px;
+              font: inherit; font-weight: 600; cursor: pointer; }
+  .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .info { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--muted); background: none;
+          color: var(--muted); font: italic 700 12px/1 Georgia, serif; cursor: help; padding: 0; display: inline-grid; place-items: center; }
+  .info:hover, .info:focus-visible, .info.on { border-color: var(--accent); color: var(--panel); background: var(--accent); outline: none; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 4px; }
+  .fp { position: relative; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; color: var(--ink);
+          background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 6px 10px 6px 12px; cursor: pointer; }
+  .pill:hover { border-color: var(--muted); }
+  .pill .ico { width: 15px; height: 15px; }
+  .pill .pk { color: var(--muted); }
+  .pill .pv { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill .car { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform .15s; }
+  .pill[aria-expanded=true] .car { transform: rotate(180deg); }
+  .pill.set { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .pill.set .pk, .pill.set .ico { color: var(--accent); stroke: var(--accent); }
+  .pop { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; width: 340px; max-width: calc(100vw - 32px);
+         background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+         box-shadow: 0 12px 40px rgb(0 0 0 / .16); }
+  .pop.on { display: block; }
+  .pophd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .pophd .seg { margin-left: auto; }
+  .pop > input { width: 100%; }
+  .plist { max-height: 300px; overflow: auto; margin: 8px -6px 0; }
+  .plist h4 { margin: 10px 6px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .plist label { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .plist label:hover { background: var(--accent-soft); }
+  .plist label small { color: var(--muted); margin-left: auto; font-size: 11px; }
+  .pf { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .done { background: var(--accent); color: var(--panel); border: 0; border-radius: 6px; padding: 5px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; padding: 2px 4px; }
+  .link:hover { text-decoration: underline; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chipbtn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+             border-radius: 18px; padding: 5px 12px; cursor: pointer; }
+  .chipbtn small { color: var(--muted); }
+  .chipbtn[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .chipbtn[aria-pressed=true]::before { content: "✓ "; }
+  .eg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .eg button, .tip code.try { font: 12px var(--mono); border: 1px dashed var(--line); background: var(--bg); color: var(--ink);
+                              border-radius: 5px; padding: 2px 7px; cursor: pointer; }
+  .eg button:hover, .tip code.try:hover { border-color: var(--accent); color: var(--accent); }
+  .radios { display: grid; gap: 6px; }
+  .radios button { text-align: left; font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+                   border-radius: 8px; padding: 8px 12px; cursor: pointer; display: grid; gap: 1px; }
+  .radios button span { color: var(--muted); font-size: 13px; }
+  .radios button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 13px; background: var(--panel); color: var(--muted); border: 0; padding: 4px 9px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .seg.sm button { font-size: 12px; padding: 2px 8px; }
+  .ib { display: inline-grid; place-items: center; width: 32px; height: 30px; background: var(--panel); border: 1px solid var(--line);
+        border-radius: 7px; cursor: pointer; color: var(--muted); padding: 0; }
+  .seg .ib { border: 0; border-radius: 0; }
+  .ib svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .ib:hover { color: var(--accent); }
+  .ib[aria-pressed=true] { color: var(--accent); }
+  .stools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 6px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .refine { flex: 1 1 340px; display: flex; align-items: center; gap: 6px; border: 1px dashed var(--muted); border-radius: 8px;
+            padding: 2px 8px 2px 10px; background: var(--panel); }
+  .refine:focus-within, .refine.set { border-style: solid; border-color: var(--accent); }
+  .refine input { flex: 1; border: 0; background: none; outline: none; padding: 6px 2px; min-width: 0; }
+  .rtools { display: flex; gap: 8px; align-items: center; margin-left: auto; flex-wrap: wrap; }
+  .grp-tools { display: inline-flex; gap: 4px; }
+  .understood { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin: 6px 0; }
+  .understood .u { border-radius: 4px; padding: 1px 7px; background: var(--bg); border: 1px solid var(--line); }
+  .understood .u i { font-style: normal; color: var(--muted); margin-right: 4px; }
+  .understood .u.neg b { text-decoration: line-through; text-decoration-color: var(--bad); }
+  .understood .u.ph b::before, .understood .u.ph b::after { content: '"'; color: var(--muted); }
+  .understood .u.rf { border-style: dashed; border-color: var(--accent); }
+  mark.ph { box-shadow: inset 0 -2px 0 var(--target-line); font-weight: 600; }
+  .tip { position: absolute; z-index: 30; width: 460px; max-width: calc(100vw - 24px); background: var(--panel); color: var(--ink);
+         border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13px;
+         box-shadow: 0 12px 40px rgb(0 0 0 / .18); }
+  .tip h5 { margin: 0 0 6px; font-size: 14px; }
+  .tip p { margin: 6px 0; }
+  .tip table { border: 0; background: none; margin: 6px 0; }
+  .tip td { border: 0; padding: 4px 6px 4px 0; font-size: 13px; vertical-align: top; }
+  .tip td:first-child { width: 46%; }
+  .tip code.try { display: inline-block; margin: 0 2px 3px 0; }
+  .tip .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .start { margin: 26px 0; }
+  .start h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+  .tries { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+  .tries button { text-align: left; font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+                  border-radius: 10px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; }
+  .tries button:hover { border-color: var(--accent); }
+  .tries code { font: 13px var(--mono); color: var(--accent); overflow-wrap: anywhere; }
+  .tries span { color: var(--muted); font-size: 13px; }
+  details.doc-group > summary { list-style: none; cursor: pointer; }
+  details.doc-group > summary::-webkit-details-marker { display: none; }
+  .doc-head { position: relative; padding-left: 40px !important; }
+  .doc-head .tw { position: absolute; left: 12px; top: 13px; width: 20px; height: 20px; fill: none; stroke: var(--muted);
+                  stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+  details.doc-group:not([open]) .tw { transform: rotate(-90deg); }
+  details.doc-group:not([open]) > summary { border-bottom: 0; }
+  .doc-head .peek { color: var(--muted); font-size: 13px; display: none; }
+  details.doc-group:not([open]) .peek { display: inline; }
+  @media (max-width: 640px) {
+    .sbar { padding-left: 12px; } .sbar input { font-size: 16px; } .sbar .go { padding: 8px 14px; }
+    .pop { position: fixed; left: 8px !important; right: 8px; top: auto; bottom: 8px; width: auto; max-width: none; max-height: 75vh; overflow: auto; }
+    .rtools { margin-left: 0; }
+    .tip { position: fixed; left: 12px !important; right: 12px; width: auto; }
+  }
+
   /* reader */
   #reader { --rbar: 0px; }
   .rhead { position: sticky; top: var(--hdr); z-index: 4; background: var(--panel); border-bottom: 1px solid var(--line);
@@ -157,20 +272,98 @@
 </header>
 <main>
   <section id="search" class="on">
-    <form id="sform" class="row">
-      <input type="search" id="q" placeholder="Ask in any language — e.g. Can airbags be sold to consumers?" autofocus>
-      <select id="ssource"><option value="">All sources</option></select>
-      <select id="slang"><option value="">Any language</option><option>en</option><option>lv</option></select>
-      <select id="smode"><option value="hybrid">Hybrid</option><option value="semantic">Meaning</option>
-        <option value="keyword">Exact words</option></select>
-      <input id="swithin" placeholder="Within part, e.g. Chapter III" size="18">
-      <button class="primary">Search</button>
+    <form id="sform" class="sbar" role="search" autocomplete="off">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="q" aria-label="Search" spellcheck="false" autofocus
+             placeholder='Search the law — e.g. airbag sale "placing on the market" -recital'>
+      <button type="button" class="info" data-info="query" aria-label="How the search box works">i</button>
+      <button class="go">Search</button>
     </form>
-    <div class="row meta" style="margin-top:8px">
-      <label><input type="checkbox" id="sgroup" checked> Group by document</label>
-      <label>Results <select id="slimit"><option>10</option><option selected>20</option><option>40</option></select></label>
+
+    <div class="filters" id="filters">
+      <div class="fp"><button type="button" class="pill" data-pop="sources" aria-haspopup="true" aria-expanded="false">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg>
+          <span class="pk">Laws</span><span class="pv" id="pv-sources">All</span><svg class="car" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="pop" id="pop-sources" role="dialog" aria-label="Laws to search">
+          <div class="pophd"><b>Laws</b><button type="button" class="info" data-info="sources" aria-label="About this filter">i</button>
+            <div class="seg sm" id="srcmode" role="group" aria-label="Include or exclude">
+              <button type="button" data-v="include" aria-pressed="true">Only these</button>
+              <button type="button" data-v="exclude" aria-pressed="false">All except</button></div></div>
+          <input type="search" id="srcfilter" placeholder="Find a law…" aria-label="Find a law">
+          <div class="plist" id="srclist"></div>
+          <div class="pf"><button type="button" class="link" data-clear="sources">Clear</button>
+            <button type="button" class="done">Done</button></div>
+        </div></div>
+
+      <div class="fp"><button type="button" class="pill" data-pop="lang" aria-haspopup="true" aria-expanded="false">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+          <span class="pk">Language</span><span class="pv" id="pv-lang">Any</span><svg class="car" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="pop" id="pop-lang" role="dialog" aria-label="Language">
+          <div class="pophd"><b>Language of the text</b><button type="button" class="info" data-info="lang" aria-label="About this filter">i</button></div>
+          <div class="chips" id="langlist"></div>
+          <div class="pf"><button type="button" class="link" data-clear="lang">Any language</button>
+            <button type="button" class="done">Done</button></div>
+        </div></div>
+
+      <div class="fp"><button type="button" class="pill" data-pop="parts" aria-haspopup="true" aria-expanded="false">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h7l4 4v12H7z"/><path d="M14 4v4h4M10 13h5M10 17h5"/></svg>
+          <span class="pk">Parts</span><span class="pv" id="pv-parts">Everything</span><svg class="car" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="pop" id="pop-parts" role="dialog" aria-label="Parts of the law">
+          <div class="pophd"><b>Kind of text</b><button type="button" class="info" data-info="kinds" aria-label="About kinds of text">i</button></div>
+          <div class="chips" id="kindlist">
+            <button type="button" class="chipbtn" data-kind="operative" aria-pressed="true">Articles <small>binding text</small></button>
+            <button type="button" class="chipbtn" data-kind="recital" aria-pressed="true">Recitals <small>reasons</small></button>
+            <button type="button" class="chipbtn" data-kind="annex" aria-pressed="true">Annexes</button></div>
+          <div class="pophd" style="margin-top:14px"><b>Only inside</b><button type="button" class="info" data-info="within" aria-label="About only inside">i</button></div>
+          <input id="swithin" placeholder="e.g. Art. 5, Chapter III, annex 2" aria-label="Only inside this part">
+          <div class="eg" id="withineg"><button type="button" data-v="Art. 5">Art. 5</button><button type="button" data-v="Chapter III">Chapter III</button>
+            <button type="button" data-v="Annex III">Annex III</button><button type="button" data-v="Recitals">Recitals</button></div>
+          <div class="pf"><button type="button" class="link" data-clear="parts">Everything</button>
+            <button type="button" class="done">Done</button></div>
+        </div></div>
+
+      <div class="fp"><button type="button" class="pill" data-pop="mode" aria-haspopup="true" aria-expanded="false">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M4 17h6M18 4v6M15 7h6M14 14v6M11 17h6"/></svg>
+          <span class="pk">Matching</span><span class="pv" id="pv-mode">Smart</span><svg class="car" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+        <div class="pop" id="pop-mode" role="dialog" aria-label="How results are matched">
+          <div class="pophd"><b>How to match</b><button type="button" class="info" data-info="mode" aria-label="About matching">i</button></div>
+          <div class="radios" id="modelist">
+            <button type="button" data-mode="hybrid"><b>Smart</b><span>Your words and their meaning together. Best for questions.</span></button>
+            <button type="button" data-mode="semantic"><b>Meaning</b><span>Same idea in other words or another language.</span></button>
+            <button type="button" data-mode="keyword"><b>Words only</b><span>Only text containing your words (any word form). Good for terms and numbers.</span></button>
+          </div>
+        </div></div>
+
+      <button type="button" class="link" id="freset" hidden>Reset filters</button>
     </div>
-    <div id="sresults"></div>
+
+    <div id="sbody">
+      <div class="stools" id="stools" hidden>
+        <div class="refine">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg>
+          <input type="search" id="refine" spellcheck="false" aria-label="Refine these results"
+                 placeholder='Refine these results — e.g. consumer -"motor vehicle"'>
+          <button type="button" class="info" data-info="refine" aria-label="How refining works">i</button>
+        </div>
+        <div class="rtools">
+          <span class="meta" id="scount"></span>
+          <div class="seg" role="group" aria-label="Layout">
+            <button type="button" class="ib" data-view="group" aria-pressed="true" title="Grouped by law">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/></svg></button>
+            <button type="button" class="ib" data-view="list" aria-pressed="false" title="One list, best first">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></div>
+          <span class="grp-tools"><button type="button" class="ib" id="expandall" title="Expand all groups" aria-label="Expand all groups">
+              <svg viewBox="0 0 24 24"><path d="m7 7 5 5 5-5M7 13l5 5 5-5"/></svg></button>
+            <button type="button" class="ib" id="collapseall" title="Collapse all groups" aria-label="Collapse all groups">
+              <svg viewBox="0 0 24 24"><path d="m7 11 5-5 5 5M7 18l5-5 5 5"/></svg></button></span>
+          <select id="slimit" aria-label="Number of results" title="Number of results">
+            <option value="10">10</option><option value="20" selected>20</option><option value="40">40</option><option value="80">80</option></select>
+        </div>
+      </div>
+      <div id="understood" class="understood"></div>
+      <div id="sresults"></div>
+    </div>
+    <div id="tip" class="tip" role="tooltip" hidden></div>
   </section>
 
   <section id="reader">
@@ -262,18 +455,41 @@ where which who whom why will with within without would un vai ir kas ka kā par
 бы это то такой кто какие какой нужно ли`.split(/\s+/));
 const stem = w => { const n = w.length; return n >= 8 ? w.slice(0, -3) : n >= 6 ? w.slice(0, -2) : n >= 5 ? w.slice(0, -1) : w; };
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// the query language (mirrors search.parse_query): words, "phrases", -exclusions, key:value operators
+const QKEYS = new Set(["source", "src", "law", "lang", "language", "in", "within", "part", "type", "is", "kind"]);
+function parseQ(q) {
+  q = String(q || "").replace(/(^|\s)(-?(?:in|within|part):)((?:art(?:icle)?|chapter|chap|section|annex|recital|title|pt|point)\.?)\s+([0-9IVXLC]+[a-z]?(?:\(\w+\))*)(?=\s|$)/gi,
+                              (m, a, k, w, n) => `${a}${k}"${w} ${n}"`);
+  const out = {words: [], phrases: []};
+  for (const m of q.matchAll(/(-)?(?:([A-Za-z]+):)?(?:"([^"]*)"?|([^\s"]+))/g)) {
+    const [, neg, key, qv, wv] = m;
+    if (neg || (key && QKEYS.has(key.toLowerCase()))) continue;
+    const v = (qv ?? wv ?? "").trim(); if (!v) continue;
+    if (qv != null && !key) out.phrases.push(v); else out.words.push(key ? `${key}:${v}` : v);
+  }
+  return out;
+}
+// highlight: free words in any form (prefix stems) and "phrases" exactly (group ph)
 function termRegex(q) {
-  const words = [...new Set((String(q || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+  const p = parseQ(q);
+  const words = [...new Set((p.words.join(" ").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
     .filter(w => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w)).map(w => w.length >= 5 ? stem(w) : w))];
-  if (!words.length) return null;
-  words.sort((a, b) => b.length - a.length);
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(reEsc).join("|")})[\\p{L}\\p{N}]*`, "giu");
+  const phrases = [...new Set(p.phrases.map(x => x.toLowerCase().split(/\s+/).filter(Boolean).map(reEsc).join("\\s+")))].filter(Boolean);
+  if (!words.length && !phrases.length) return null;
+  phrases.sort((a, b) => b.length - a.length); words.sort((a, b) => b.length - a.length);
+  const parts = [];
+  if (phrases.length) parts.push(`(?<ph>(?:${phrases.join("|")})(?![\\p{L}\\p{N}]))`);
+  if (words.length) parts.push(`(?:${words.map(reEsc).join("|")})[\\p{L}\\p{N}]*`);
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join("|")})`, "giu");
 }
 function hl(text, re) {
   text = String(text ?? "");
   if (!re) return esc(text);
   let out = "", last = 0;
-  for (const m of text.matchAll(re)) { out += esc(text.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`; last = m.index + m[0].length; }
+  for (const m of text.matchAll(re)) {
+    out += esc(text.slice(last, m.index)) + `<mark${m.groups?.ph ? ' class="ph"' : ""}>${esc(m[0])}</mark>`;
+    last = m.index + m[0].length;
+  }
   return out + esc(text.slice(last));
 }
 
@@ -294,8 +510,10 @@ function route() {
       .catch(err => { $("#rtext").innerHTML = `<p class="bad">${esc(err.message)}</p>`; });
     return;
   }
-  const tab = TABS.includes(h) ? h : "search";
+  const [name, qs] = h.split("?");
+  const tab = TABS.includes(name) ? name : "search";
   show(tab);
+  if (tab === "search" && qs) searchFromHash(new URLSearchParams(qs));
   loaders[tab]?.();
 }
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
@@ -304,45 +522,286 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
 window.addEventListener("hashchange", route);
 const docHref = (docId, clauseId, q) => `#doc/${docId}` + (clauseId ? `/c/${clauseId}` : "") + (q ? `?q=${encodeURIComponent(q)}` : "");
 
-// health + sources
+// health
 api("/health").then(h => $("#health").innerHTML =
   `database <span class="ok">●</span> · embeddings <span class="${h.embeddings === "ok" ? "ok" : "warn"}">●</span>`)
   .catch(() => $("#health").innerHTML = `<span class="bad">API unreachable</span>`);
-api("/documents", {method: "POST", body: "{}"}).then(d => {
-  [...new Set(d.map(x => x.source_id))].forEach(s => $("#ssource").insertAdjacentHTML("beforeend",
-    `<option value="${esc(s)}">${esc(d.find(x => x.source_id === s).short_title || s)}</option>`));
-}).catch(() => {});
 
-// ── search ──
+// ── search: state, filters, explanations ──
 const LEVEL = {article: "Article", paragraph: "Paragraph", point: "Point", recital: "Recital", annex: "Annex",
                chunk: "Passage", chapter: "Chapter", section: "Section", part: "Part", title: "Title"};
-const BY = {both: "Exact words + meaning", keyword: "Exact words", meaning: "Meaning"};
-let lastSearch = {q: "", results: []};
+const BY = {both: "Words + meaning", keyword: "Your words", meaning: "Meaning", filter: "Filter match"};
+const KINDS = ["operative", "recital", "annex"];
+const LANG_NAMES = {en: "English", lv: "Latvian", ru: "Russian", lt: "Lithuanian", et: "Estonian", pl: "Polish", de: "German"};
+const S = {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid", view: "group",
+           limit: 20, collapsed: []};
+try { Object.assign(S, JSON.parse(localStorage.getItem("docai-search") || "{}")); } catch {}
+const saveS = () => { try { localStorage.setItem("docai-search", JSON.stringify(S)); } catch {} };
+let DOCS = [];                       // current documents (for the Laws list)
+let lastSearch = {q: "", refine: "", results: []};
 function hitsByDoc() {
   const m = {};
   lastSearch.results.forEach(x => (m[x.doc_id] ||= []).push(x.clause_id));
   return m;
 }
-$("#sform").onsubmit = async e => {
-  e.preventDefault();
-  const q = $("#q").value.trim(); if (!q) return;
+const searchHash = () => lastSearch.q
+  ? "#search?" + new URLSearchParams({q: lastSearch.q, ...(lastSearch.refine ? {r: lastSearch.refine} : {})}) : "#search";
+
+// explanations: one bubble, opened by hover or click on any (i); examples in it are clickable
+const INFO = {
+  query: `<h5>The search box</h5>
+    <p>Type a question or a few words, in English, Latvian or Russian. Add these to be more precise:</p>
+    <table>
+      <tr><td><code class="try" data-q='airbag sale consumers'>airbag sale consumers</code></td><td>Plain words find any form of them (<i>sale, sales, selling</i>) and passages that mean the same, even in another language. Best matches come first.</td></tr>
+      <tr><td><code class="try" data-q='"placing on the market"'>"placing on the market"</code></td><td>Quotes: these exact words, in this order, must appear.</td></tr>
+      <tr><td><code class="try" data-q='airbag -recital'>-recital</code> <code class="try" data-q='vehicle parts -"motor vehicle"'>-"motor vehicle"</code></td><td>Minus: leave out text that contains it.</td></tr>
+      <tr><td><code class="try" data-q='consent source:gdpr'>source:gdpr</code> <code class="try" data-q='risk source:"AI Act"'>source:"AI Act"</code></td><td>Only this law (its short name or id). <code>-source:dsa</code> leaves one out.</td></tr>
+      <tr><td><code class="try" data-q='prohibited practices in:"Art. 5"'>in:"Art. 5"</code> <code class="try" data-q='obligations in:"Chapter III"'>in:"Chapter III"</code></td><td>Only inside that article, chapter or annex. <code>in:annex 2</code> and <code>in:"5. pants"</code> work too.</td></tr>
+      <tr><td><code class="try" data-q='online marketplace -type:recital'>-type:recital</code> <code class="try" data-q='penalties type:article'>type:article</code></td><td>Only, or without, a kind of text: <code>article</code>, <code>recital</code>, <code>annex</code>.</td></tr>
+      <tr><td><code class="try" data-q='drošības spilveni lang:lv'>lang:lv</code></td><td>Only text in that language.</td></tr>
+    </table>
+    <p>Combine freely: <code class="try" data-q='airbag "pyrotechnic articles" -type:recital'>airbag "pyrotechnic articles" -type:recital</code>.
+    Only operators, no words, lists the text in order: <code class="try" data-q='source:gdpr in:"Art. 6"'>source:gdpr in:"Art. 6"</code>.</p>
+    <p class="hint">Click an example to run it. The line under the bar shows how your search was understood.</p>`,
+  refine: `<h5>Refine these results</h5>
+    <p>Narrows the search above without starting over. The order stays; results that don't fit drop out. It updates as you type.</p>
+    <table>
+      <tr><td><code class="try" data-r='consumer'>consumer</code></td><td>Every word here <b>must</b> appear (any form: <i>consumer, consumers</i>).</td></tr>
+      <tr><td><code class="try" data-r='"online interface"'>"online interface"</code></td><td>This exact phrase must appear.</td></tr>
+      <tr><td><code class="try" data-r='-recital'>-recital</code> <code class="try" data-r='-"motor vehicle"'>-"motor vehicle"</code></td><td>Drop results that contain it.</td></tr>
+      <tr><td><code class="try" data-r='-type:recital'>-type:recital</code> <code class="try" data-r='source:gdpr'>source:gdpr</code> <code class="try" data-r='in:"Art. 6"'>in:"Art. 6"</code></td><td>The same operators as the search box.</td></tr>
+    </table>
+    <p class="hint">The difference: words in the search box rank results (and may be approximate); words here are strict filters.</p>`,
+  sources: `<h5>Laws</h5>
+    <p><b>Only these</b>: search just the ticked laws. <b>All except</b>: search everything but them.</p>
+    <p>Same as typing <code>source:gdpr</code> or <code>-source:gdpr</code> in the search box.</p>`,
+  lang: `<h5>Language</h5>
+    <p>Most laws are loaded in several languages. By default each provision is shown once, in the language that matched best.</p>
+    <p>Pick a language to get only text in it, e.g. Latvian for citations in Latvian. Same as <code>lang:lv</code>.</p>
+    <p class="hint">“Meaning” matching works across languages: an English question finds Latvian text.</p>`,
+  kinds: `<h5>Kind of text</h5>
+    <table><tr><td><b>Articles</b></td><td>The binding rules: articles, their paragraphs and points.</td></tr>
+      <tr><td><b>Recitals</b></td><td>The numbered reasons at the start of EU acts. They explain the rules but don't bind; they rank lower.</td></tr>
+      <tr><td><b>Annexes</b></td><td>Lists, tables and technical detail at the end.</td></tr></table>
+    <p>Same as <code>type:article</code> or <code>-type:recital</code>.</p>`,
+  within: `<h5>Only inside a part</h5>
+    <p>Search inside one article, chapter, section or annex, with everything under it. Write it how you like:</p>
+    <p><code>Art. 5</code> · <code>article 5</code> · <code>Art. 6(1)</code> · <code>Chapter III</code> · <code>chapter 3</code> · <code>Annex II</code> · <code>5. pants</code> · <code>Recitals</code></p>
+    <p>Combine with a law filter for one act. Same as <code>in:"Art. 5"</code>.</p>`,
+  mode: `<h5>How to match</h5>
+    <table><tr><td><b>Smart</b></td><td>Default. Text with your words and text with the same meaning, ranked together.</td></tr>
+      <tr><td><b>Meaning</b></td><td>Ignores exact words: finds paraphrases and other languages. Good for questions.</td></tr>
+      <tr><td><b>Words only</b></td><td>Text containing your words in any form, nothing else. Good for terms, codes and numbers.</td></tr></table>
+    <p class="hint">“Quoted phrases” and -exclusions are always strict, in every mode.</p>`,
+};
+const tip = $("#tip");
+let tipFor = null, tipPinned = false, tipTimer = 0;
+function openTip(btn, pin) {
+  clearTimeout(tipTimer);
+  if (tipFor && tipFor !== btn) tipFor.classList.remove("on");
+  tipFor = btn; tipPinned = pin || tipPinned && tipFor === btn;
+  btn.classList.add("on");
+  tip.innerHTML = INFO[btn.dataset.info] || ""; tip.hidden = false;
+  const r = btn.getBoundingClientRect(), host = $("#search").getBoundingClientRect();
+  const w = tip.offsetWidth;
+  let left = r.left + r.width / 2 - w / 2 - host.left;
+  left = Math.max(0 - host.left + 12, Math.min(left, window.innerWidth - host.left - w - 12));
+  tip.style.left = left + "px";
+  tip.style.top = (r.bottom - host.top + 8) + "px";
+  if (matchMedia("(max-width: 640px)").matches) { tip.style.top = ""; tip.style.position = "fixed"; tip.style.bottom = "12px"; }
+}
+function closeTip() { tip.hidden = true; tipFor?.classList.remove("on"); tipFor = null; tipPinned = false; }
+const laterClose = () => { if (!tipPinned) tipTimer = setTimeout(closeTip, 250); };
+$("#search").addEventListener("mouseover", e => { const b = e.target.closest(".info"); if (b && !tipPinned) openTip(b, false); });
+$("#search").addEventListener("mouseout", e => { if (e.target.closest(".info")) laterClose(); });
+tip.addEventListener("mouseenter", () => clearTimeout(tipTimer));
+tip.addEventListener("mouseleave", laterClose);
+document.addEventListener("click", e => {
+  const b = e.target.closest(".info");
+  if (b) { e.preventDefault(); e.stopPropagation(); (tipFor === b && tipPinned) ? closeTip() : openTip(b, true); return; }
+  const t = e.target.closest(".tip code.try");
+  if (t) {
+    closeTip(); closePops();
+    if (t.dataset.q != null) { $("#q").value = t.dataset.q; $("#refine").value = ""; }
+    else { $("#refine").value = t.dataset.r; }
+    runSearch(); return;
+  }
+  if (!e.target.closest(".tip")) closeTip();
+  if (!e.target.closest(".fp")) closePops();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeTip(); closePops(); } });
+document.addEventListener("focusin", e => { const b = e.target.closest?.(".info"); if (b && e.target.matches(":focus-visible")) openTip(b, false); });
+
+// filter pills and their popovers
+function closePops(except) {
+  document.querySelectorAll(".pop.on").forEach(p => { if (p !== except) p.classList.remove("on"); });
+  document.querySelectorAll(".pill[aria-expanded=true]").forEach(b => { if (b.nextElementSibling !== except) b.setAttribute("aria-expanded", "false"); });
+}
+let filtersDirty = false;
+document.querySelectorAll(".pill").forEach(b => b.onclick = () => {
+  const pop = b.nextElementSibling, open = !pop.classList.contains("on");
+  closePops(); if (!open) return applyFilters();
+  pop.classList.add("on"); b.setAttribute("aria-expanded", "true");
+  const r = b.getBoundingClientRect();     // keep the popover on screen
+  pop.style.left = ""; const pr = pop.getBoundingClientRect();
+  if (pr.right > innerWidth - 12) pop.style.left = (innerWidth - 12 - pr.right) + "px";
+  pop.querySelector("input")?.focus({preventScroll: true});
+});
+document.querySelectorAll(".pop .done").forEach(b => b.onclick = () => { closePops(); applyFilters(); });
+function applyFilters() {
+  saveS(); renderPills();
+  if (filtersDirty && lastSearch.q) runSearch();
+  filtersDirty = false;
+}
+const changed = () => { filtersDirty = true; saveS(); renderPills(); };
+// close by clicking elsewhere → apply
+new MutationObserver(() => { if (!document.querySelector(".pop.on") && filtersDirty) applyFilters(); })
+  .observe($("#filters"), {subtree: true, attributes: true, attributeFilter: ["class"]});
+
+function renderPills() {
+  const names = S.sources.map(id => DOCS.find(d => d.source_id === id)?.short_title || id);
+  $("#pv-sources").textContent = !names.length ? "All" : (S.srcMode === "exclude" ? "All except " : "") +
+    (names.length === 1 ? names[0] : `${names.length} laws`);
+  $("#pv-lang").textContent = S.langs.length ? S.langs.map(l => l.toUpperCase()).join(", ") : "Any";
+  const k = KINDS.filter(x => S.kinds.includes(x));
+  const kname = {operative: "Articles", recital: "Recitals", annex: "Annexes"};
+  let pv = k.length === 3 ? "Everything" : k.length ? k.map(x => kname[x]).join(" + ") : "Nothing";
+  if (S.within) pv = (k.length === 3 ? "" : pv + " · ") + "in " + S.within;
+  $("#pv-parts").textContent = pv;
+  $("#pv-mode").textContent = {hybrid: "Smart", semantic: "Meaning", keyword: "Words only"}[S.mode];
+  const set = {sources: !!S.sources.length, lang: !!S.langs.length, parts: k.length !== 3 || !!S.within, mode: S.mode !== "hybrid"};
+  document.querySelectorAll(".pill").forEach(b => b.classList.toggle("set", set[b.dataset.pop]));
+  $("#freset").hidden = !Object.values(set).some(Boolean);
+  $("#srcmode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.srcMode));
+  $("#kindlist").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", S.kinds.includes(b.dataset.kind)));
+  $("#modelist").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === S.mode));
+  $("#langlist").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", S.langs.includes(b.dataset.lang)));
+  if (document.activeElement !== $("#swithin")) $("#swithin").value = S.within;
+  $("#slimit").value = S.limit;
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === S.view));
+  $(".grp-tools").hidden = S.view !== "group";
+}
+function renderSources() {
+  const f = $("#srcfilter").value.trim().toLowerCase();
+  const by = {};
+  for (const d of DOCS) {
+    if (by[d.jurisdiction]?.some(x => x.source_id === d.source_id)) continue;
+    if (f && !`${d.short_title} ${d.source_id} ${d.title}`.toLowerCase().includes(f)) continue;
+    (by[d.jurisdiction] ||= []).push(d);
+  }
+  const jn = {EU: "European Union", LV: "Latvia", LT: "Lithuania", EE: "Estonia"};
+  $("#srclist").innerHTML = Object.keys(by).sort().map(j => `<h4>${esc(jn[j] || j)}</h4>` + by[j]
+    .sort((a, b) => (a.short_title || a.source_id).localeCompare(b.short_title || b.source_id))
+    .map(d => `<label title="${esc(d.title)}"><input type="checkbox" value="${esc(d.source_id)}"${S.sources.includes(d.source_id) ? " checked" : ""}>
+      <span>${esc(d.short_title || d.source_id)}</span><small>${esc(d.source_id)}</small></label>`).join("")).join("")
+    || `<p class="meta" style="padding:0 6px">No law matches “${esc(f)}”.</p>`;
+}
+$("#srcfilter").oninput = renderSources;
+$("#srclist").onchange = e => {
+  const v = e.target.value;
+  S.sources = e.target.checked ? [...new Set([...S.sources, v])] : S.sources.filter(x => x !== v);
+  changed();
+};
+$("#srcmode").onclick = e => { const b = e.target.closest("button"); if (b) { S.srcMode = b.dataset.v; changed(); } };
+$("#langlist").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const l = b.dataset.lang;
+  S.langs = S.langs.includes(l) ? S.langs.filter(x => x !== l) : [...S.langs, l]; changed();
+};
+$("#kindlist").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = b.dataset.kind;
+  if (S.kinds.includes(k) && S.kinds.length === 1) return;      // keep at least one kind
+  S.kinds = S.kinds.includes(k) ? S.kinds.filter(x => x !== k) : [...S.kinds, k]; changed();
+};
+$("#swithin").oninput = e => { S.within = e.target.value.trim(); changed(); };
+$("#swithin").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); closePops(); applyFilters(); } };
+$("#withineg").onclick = e => { const b = e.target.closest("button"); if (b) { S.within = b.dataset.v; $("#swithin").value = S.within; changed(); } };
+$("#modelist").onclick = e => { const b = e.target.closest("button"); if (b) { S.mode = b.dataset.mode; changed(); closePops(); applyFilters(); } };
+document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => {
+  ({sources: () => { S.sources = []; S.srcMode = "include"; renderSources(); }, lang: () => S.langs = [],
+    parts: () => { S.kinds = [...KINDS]; S.within = ""; $("#swithin").value = ""; }})[b.dataset.clear]();
+  changed();
+});
+$("#freset").onclick = () => {
+  Object.assign(S, {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid"});
+  renderSources(); filtersDirty = true; applyFilters();
+};
+document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { S.view = b.dataset.view; saveS(); renderPills(); renderResults(); });
+$("#slimit").onchange = e => { S.limit = +e.target.value; saveS(); if (lastSearch.q) runSearch(); };
+$("#expandall").onclick = () => { S.collapsed = []; saveS(); document.querySelectorAll("details.doc-group").forEach(d => d.open = true); };
+$("#collapseall").onclick = () => {
+  S.collapsed = [...new Set(lastSearch.results.map(x => x.doc_id))]; saveS();
+  document.querySelectorAll("details.doc-group").forEach(d => d.open = false);
+};
+$("#sresults").addEventListener("toggle", e => {
+  const d = e.target; if (!d.matches?.("details.doc-group")) return;
+  const id = +d.dataset.doc;
+  S.collapsed = d.open ? S.collapsed.filter(x => x !== id) : [...new Set([...S.collapsed, id])]; saveS();
+}, true);
+
+api("/documents", {method: "POST", body: "{}"}).then(d => {
+  DOCS = d;
+  const langs = [...new Set(d.map(x => x.language))].sort();
+  $("#langlist").innerHTML = langs.map(l => `<button type="button" class="chipbtn" data-lang="${esc(l)}">${esc(LANG_NAMES[l] || l)}
+    <small>${esc(l.toUpperCase())}</small></button>`).join("");
+  renderSources(); renderPills();
+}).catch(() => {});
+renderPills();
+
+// ── running a search ──
+function buildScope() {
   const scope = {};
-  if ($("#ssource").value) scope.source_ids = [$("#ssource").value];
-  if ($("#slang").value) scope.language = [$("#slang").value];
-  if ($("#swithin").value.trim()) scope.within = [{source_id: $("#ssource").value || null, path: $("#swithin").value.trim()}];
-  $("#sresults").innerHTML = `<p class="meta">Searching…</p>`;
+  if (S.sources.length) scope[S.srcMode === "exclude" ? "exclude_source_ids" : "source_ids"] = S.sources;
+  if (S.langs.length) scope.language = S.langs;
+  if (S.kinds.length && S.kinds.length !== KINDS.length) scope.kinds = S.kinds;
+  if (S.within) scope.within = [{path: S.within}];
+  return scope;
+}
+let searchSeq = 0;
+async function runSearch() {
+  const q = $("#q").value.trim(), refine = $("#refine").value.trim();
+  if (!q) { $("#q").focus(); return; }
+  const seq = ++searchSeq;
+  $(".refine").classList.toggle("set", !!refine);
+  if (q !== lastSearch.q) { $("#sresults").innerHTML = `<p class="meta">Searching…</p>`; S.collapsed = []; saveS(); }
+  else $("#sresults").style.opacity = .55;
   try {
     const r = await api("/search", {method: "POST", body: JSON.stringify(
-      {query: q, scope, mode: $("#smode").value, limit: +$("#slimit").value})});
-    lastSearch = {q, results: r.results, notes: r.notes, count: r.count, ms: r.ms};
+      {query: q, refine: refine || null, scope: buildScope(), mode: S.mode, limit: S.limit})});
+    if (seq !== searchSeq) return;            // a newer search is on its way
+    lastSearch = {q, refine, ...r, results: r.results};
+    history.replaceState(null, "", searchHash());
     renderResults();
-  } catch (err) { $("#sresults").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
-};
-$("#sgroup").onchange = () => lastSearch.q && renderResults();
+  } catch (err) { if (seq === searchSeq) $("#sresults").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+  finally { if (seq === searchSeq) $("#sresults").style.opacity = ""; }
+}
+function searchFromHash(p) {
+  const q = p.get("q") || "", r = p.get("r") || "";
+  if (!q || (q === lastSearch.q && r === (lastSearch.refine || ""))) return;
+  $("#q").value = q; $("#refine").value = r; runSearch();
+}
+$("#sform").onsubmit = e => { e.preventDefault(); closePops(); runSearch(); };
+let refineTimer = 0;
+$("#refine").oninput = () => { clearTimeout(refineTimer); refineTimer = setTimeout(() => lastSearch.q && runSearch(), 450); };
+$("#refine").onkeydown = e => { if (e.key === "Enter") { clearTimeout(refineTimer); runSearch(); } };
+
+// how the search was understood
+const UK = {words: ["Approximate", ""], phrase: ["Exact", "ph"], exclude: ["Without", "neg"], source: ["Law", ""],
+            not_source: ["Not law", "neg"], lang: ["Language", ""], in: ["Inside", ""], not_in: ["Not inside", "neg"],
+            type: ["Only", ""], not_type: ["Without", "neg"]};
+const TYPE_NAME = {operative: "articles", recital: "recitals", annex: "annexes"};
+function understoodHtml(items, refine) {
+  return items.map(u => {
+    const [k, cls] = refine && u.kind === "words" ? ["Must contain", ""] : UK[u.kind] || [u.kind, ""];
+    const v = u.kind.endsWith("type") ? TYPE_NAME[u.value] || u.value : u.value;
+    return `<span class="u ${cls}${refine ? " rf" : ""}"><i>${refine ? "Refine · " : ""}${k}</i><b>${esc(v)}</b></span>`;
+  }).join("");
+}
 
 function hitHtml(x, i, re, withDoc) {
   const by = x.matched_by.length > 1 ? "both" : (x.matched_by[0] || "meaning");
-  const href = docHref(x.doc_id, x.clause_id, lastSearch.q);
+  const href = docHref(x.doc_id, x.clause_id, [lastSearch.q, lastSearch.refine].filter(Boolean).join(" "));
   const src = {...x.source, file_type: null, pdf_file_url: x.source.pdf_page_url && noHash(x.source.pdf_page_url)};
   return `<div class="hit lvl-${esc(x.level)}">
     ${withDoc ? `<div class="meta"><span class="jur">${esc(x.jurisdiction)}</span> <b>${esc(x.short_title || x.source_id)}</b>
@@ -366,12 +825,35 @@ function snippetFrom(text, re) {
   const start = Math.max(text.lastIndexOf("\n", m.index) + 1, m.index - 140);
   return "… " + text.slice(start);
 }
+const TRIES = [
+  ['Can airbags be sold to consumers?', "A question, in plain words"],
+  ['airbag "pyrotechnic articles" -type:recital', "Exact phrase, without recitals"],
+  ['online marketplace trader information source:dsa', "Only in one law"],
+  ['prohibited practices in:"Art. 5" source:"AI Act"', "Inside one article"],
+  ['drošības spilveni lang:lv', "Only Latvian text"],
+  ['source:gdpr in:"Art. 6"', "Just read a part, in order"],
+];
+function renderStart() {
+  $("#stools").hidden = true; $("#understood").innerHTML = "";
+  $("#sresults").innerHTML = `<div class="start"><h3>Try</h3><div class="tries">${TRIES.map(([q, t]) =>
+    `<button type="button" data-try="${esc(q)}"><code>${esc(q)}</code><span>${esc(t)}</span></button>`).join("")}</div>
+    <p class="meta" style="margin-top:14px">Not sure how to write it? Hover <span class="info" style="display:inline-grid">i</span> next to the search box.</p></div>`;
+}
 function renderResults() {
-  const {q, results, notes = [], count, ms} = lastSearch;
-  const re = termRegex(q);
+  if (!lastSearch.q) return renderStart();
+  const {q, refine, results, notes = [], count, ms} = lastSearch;
+  const re = termRegex([q, refine].filter(Boolean).join(" "));
+  $("#stools").hidden = false;
+  $("#understood").innerHTML = (lastSearch.understood?.length || lastSearch.refine_understood?.length)
+    ? `<span class="meta">Searching for</span>` + understoodHtml(lastSearch.understood || []) +
+      understoodHtml(lastSearch.refine_understood || [], true) : "";
+  $("#scount").textContent = `${count} result${count === 1 ? "" : "s"} · ${ms} ms`;
   let body;
-  if (!results.length) body = `<p class="empty">No results.</p>`;
-  else if (!$("#sgroup").checked) body = `<div class="doc-group">${results.map((x, i) => hitHtml(x, i, re, true)).join("")}</div>`;
+  if (!results.length) body = `<div class="empty"><p><b>No results.</b></p><p class="meta">${refine
+      ? "Nothing in these results fits the refinement. Loosen it or clear it."
+      : "Try fewer words, remove quotes or operators, or reset the filters."}</p>${refine
+      ? `<button type="button" class="small" id="refclear">Clear the refinement</button>` : ""}</div>`;
+  else if (S.view !== "group") body = `<div class="doc-group">${results.map((x, i) => hitHtml(x, i, re, true)).join("")}</div>`;
   else {
     const groups = new Map();
     results.forEach((x, i) => { if (!groups.has(x.doc_id)) groups.set(x.doc_id, []); groups.get(x.doc_id).push([x, i]); });
@@ -379,21 +861,27 @@ function renderResults() {
       const d = g[0][0];
       const src = {...d.source, file_type: null, online_url: noHash(d.source.online_url),
                    pdf_file_url: d.source.pdf_page_url && noHash(d.source.pdf_page_url)};
-      return `<div class="doc-group"><div class="doc-head">
+      const open = !S.collapsed.includes(d.doc_id);
+      return `<details class="doc-group" data-doc="${d.doc_id}"${open ? " open" : ""}><summary class="doc-head">
+        <svg class="tw" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         <div class="row" style="margin:0"><span class="jur">${esc(d.jurisdiction)}</span>
           <a class="t" href="${docHref(d.doc_id, null, q)}" title="Read the whole document">${esc(d.short_title || d.source_id)}</a>
           <span class="tag">${esc(d.language)}</span><span class="tag">${esc(d.doc_type)}</span>
-          <span class="meta">${g.length} match${g.length > 1 ? "es" : ""}</span></div>
+          <span class="meta">${g.length} match${g.length > 1 ? "es" : ""}</span>
+          <span class="peek">· ${g.map(([x]) => esc(x.path)).slice(0, 6).join(", ")}${g.length > 6 ? " …" : ""}</span></div>
         ${d.doc_title && d.doc_title !== d.short_title ? `<div class="full">${esc(d.doc_title.slice(0, 220))}</div>` : ""}
         <div class="row">${sourceLinks(src)}</div>
-      </div>${g.map(([x, i]) => hitHtml(x, i, re, false)).join("")}</div>`;
+      </summary>${g.map(([x, i]) => hitHtml(x, i, re, false)).join("")}</details>`;
     }).join("");
   }
   $("#sresults").innerHTML = notes.map(n => `<p class="warn">${esc(n)}</p>`).join("") + body +
-    `<p class="meta">${count} results · ${ms} ms · <mark>highlighted</mark> = your words or their word forms.
-     “Meaning” matches can use other words or another language.</p>`;
+    (results.length ? `<p class="meta"><mark>highlighted</mark> = your words or their forms, <mark class="ph">underlined</mark> = exact phrase.
+     “Meaning” matches can use other words or another language.</p>` : "");
 }
 $("#sresults").addEventListener("click", async e => {
+  const t = e.target.closest("[data-try]");
+  if (t) { $("#q").value = t.dataset.try; $("#refine").value = ""; return runSearch(); }
+  if (e.target.closest("#refclear")) { $("#refine").value = ""; return runSearch(); }
   const b = e.target.closest("[data-copy]"); if (!b) return;
   const x = lastSearch.results[+b.dataset.copy];
   const link = x.source.online_url || (x.source.file_url && location.origin + x.source.file_url) || x.viewer_url;
@@ -401,6 +889,7 @@ $("#sresults").addEventListener("click", async e => {
   try { await navigator.clipboard.writeText(txt); b.textContent = "Copied"; } catch { prompt("Copy:", txt); }
   setTimeout(() => b.textContent = "Copy citation", 1500);
 });
+renderStart();
 
 // any clause reference elsewhere (listing check, templates) → open it in the reader
 document.addEventListener("click", async e => {
@@ -465,7 +954,7 @@ function renderReader(docId, v, q) {
       <button class="small" id="rcopy" title="Link to this place in the reader">Copy link</button>
       <span class="matchbar" id="rmatch"><button class="small" id="rprev" aria-label="Previous match">◀</button>
         <span id="rmatchtxt"></span><button class="small" id="rnext" aria-label="Next match">▶</button>
-        <a href="#search" class="small">Back to results</a></span>
+        <a href="${esc(searchHash())}" class="small">Back to results</a></span>
       ${q ? `<span class="meta">highlighting <mark>${esc(q)}</mark></span>` : ""}
     </div>`;
   document.getElementById("reader").style.setProperty("--rbar", $("#rhead").offsetHeight + "px");

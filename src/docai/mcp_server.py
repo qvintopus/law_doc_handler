@@ -28,13 +28,17 @@ def _j(x) -> str:
 
 @mcp.tool()
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
-           level: Literal["clause", "document"] = "clause", limit: int = 10, collapse_languages: bool = True) -> str:
+           level: Literal["clause", "document"] = "clause", limit: int = 10, collapse_languages: bool = True,
+           refine: str | None = None) -> str:
     """Hybrid (keyword + meaning) search over clauses. Questions may be in any language (LV/EN/RU...).
-    Use mode="keyword" for exact phrases, numbers or rare terms; hybrid (default) for questions.
+    Use mode="keyword" for numbers or rare terms; hybrid (default) for questions.
+    Query language (Google-like): free words rank approximately; "exact phrase" must appear; -word / -"phrase"
+    must not; source:gdpr or source:"AI Act", lang:lv, in:"Art. 5" / in:"Chapter III", type:article|recital|annex
+    (prefix any operator with - to exclude). refine= narrows the same search: all its words must appear.
     Returns clauses with clause_id, path, context headings, text, pages and a ready citation.
     collapse_languages=True returns each clause once even if loaded in several languages;
     set scope.language=['lv'] to get Latvian text."""
-    return _j(tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp"))
+    return _j(tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp", refine=refine))
 
 
 @mcp.tool()

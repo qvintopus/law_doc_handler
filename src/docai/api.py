@@ -21,6 +21,7 @@ class SearchRequest(BaseModel):
     level: Literal["clause", "document"] = "clause"
     limit: int = 10
     collapse_languages: bool = True
+    refine: str | None = None
 
 
 class ClausesRequest(BaseModel):
@@ -57,7 +58,8 @@ def health():
 
 @app.post("/search")
 def search(req: SearchRequest):
-    return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest")
+    return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest",
+                        refine=req.refine)
 
 
 @app.post("/documents")
