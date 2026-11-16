@@ -182,7 +182,17 @@ def run(host: str = "127.0.0.1", port: int = 8001, transport: str = "streamable-
         return
     import uvicorn
 
+    from mcp.server.transport_security import TransportSecuritySettings
+
     from .auth import ApiKeyMiddleware
+    from .config import settings
     mcp.settings.host = host
     mcp.settings.port = port
+    # The SDK's DNS-rebinding guard (Host header check) is set up for 127.0.0.1 when FastMCP() is built, so a tunnel
+    # or LAN name gets 421. With an API key the key is the guard (a rebinding page can't know it), so any host is
+    # fine; without one, only localhost and DOCAI_MCP_ALLOWED_HOSTS (e.g. "my-tunnel.example.com,192.168.1.5:8001").
+    extra = [h.strip() for h in (settings().mcp_allowed_hosts or "").split(",") if h.strip()]
+    mcp.settings.transport_security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=not settings().api_key,
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost", *extra])
     uvicorn.run(ApiKeyMiddleware(mcp.streamable_http_app(), open_paths=set()), host=host, port=port)

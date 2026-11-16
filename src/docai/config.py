@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     public_url: str = "http://localhost:8000"   # base of viewer links handed to AI clients
     api_key: str | None = None              # when set, REST + MCP require it (Bearer or X-API-Key)
+    mcp_allowed_hosts: str | None = None    # extra Host names MCP accepts when no api_key is set (comma-separated)
     # notices (all optional; without them notices are only logged in ops.notifications)
     notify_webhook: str | None = None       # Slack/Mattermost/Discord incoming webhook URL
     notify_email_to: str | None = None
