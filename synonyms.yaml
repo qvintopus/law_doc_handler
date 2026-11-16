@@ -102,5 +102,6 @@ groups:
     ru: [гарантия]
 
   - id: treatment-facility
-    en: [authorised treatment facility, treatment facility, dismantler]
-    lv: [apstrādes uzņēmums]
+    en: [authorised treatment facility, treatment facility, dismantler, dismantling facility, scrapyard, car scrapyard]
+    lv: [apstrādes uzņēmums, autokapsēta, autodemontāža, auto demontāža]
+    ru: [авторазборка]

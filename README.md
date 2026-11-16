@@ -118,7 +118,7 @@ When meaning search is down, Smart falls back to word matching and says so.
 **Synonyms across languages** (`synonyms.yaml`): a query word in a group is matched as all of the group's terms,
 counted as one word, so `airbags` also finds the Latvian law's *drošības spilvenu*. Results list them under
 `synonyms` and the UI shows them as “Same as” chips and highlights them. Add a group when a key term is missing; keep
-groups to true equivalents. Measure with `docai eval` locally, or `docai eval --url https://host` against a running
+groups to true equivalents. A question in Latvian ranks Latvian law slightly higher (`NATIONAL_LAW_WEIGHT`). Measure with `docai eval` locally, or `docai eval --url https://host` against a running
 server (e.g. the GPU machine, which has every embedding).
 
 ## How refetching is avoided

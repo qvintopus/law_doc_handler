@@ -78,3 +78,12 @@ def test_synonym_slots_cross_languages():
     assert [s.group for s in lv] == ["sell", "airbag"]                  # two-word Latvian term is one slot
     assert [s.text for s in slots("air quality of airline", _keep)] == ["air", "quality", "airline"]
     assert slots("consultation", _keep)[0].group is None               # 'consumer' must not swallow 'consult'
+
+
+def test_query_language_guess():
+    from docai.search import query_language
+    assert query_language("kas ir patērētājs") == "lv"
+    assert query_language("autokapsēta") == "lv"
+    assert query_language("Can airbags be sold to consumers?") == "en"
+    assert query_language("Как продать подушки безопасности") == "ru"
+    assert query_language("airbag") is None                     # one bare term: unsure, no nudge

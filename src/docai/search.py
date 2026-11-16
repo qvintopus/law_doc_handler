@@ -169,6 +169,30 @@ RECITAL_WEIGHT = 0.6     # recitals explain, articles bind: rank operative text 
 KEYWORD_WEIGHT = 0.10    # hybrid: word matches count less than meaning; tuned on full GPU data (`docai eval --url`)
 
 
+# Question in Latvian (LT, ET) → that country's own law ranks a little higher. Tuned with `docai eval` on full data:
+# 1.2 fixes "kas ir patērētājs" (Latvian definition over EU ones) without moving English questions. Tried and left
+# out (no gain or worse): preferring the question's language, down-weighting sanctions annexes, an exact-term boost.
+NATIONAL_LAW_WEIGHT = 1.2
+
+_LV_CHARS = set("āčēģīķļņšūž")
+_LV_WORDS = {"kas", "ir", "vai", "par", "uz", "ar", "kā", "kad", "kur", "drīkst", "jā", "nav", "var", "tiesības", "likums"}
+_EN_WORDS = {"what", "is", "are", "the", "can", "be", "to", "of", "for", "must", "how", "when", "who", "which", "may"}
+
+
+def query_language(q: str) -> str | None:
+    """Rough guess at the language of a question: 'ru' (Cyrillic), 'lv' (Latvian letters or words), 'en' (English
+    function words); None when unsure, e.g. a single term."""
+    low = q.lower()
+    if re.search(r"[а-яё]", low):
+        return "ru"
+    words = set(re.findall(r"\w+", low))
+    if _LV_CHARS.intersection(low) or words & _LV_WORDS:
+        return "lv"
+    if words & _EN_WORDS:
+        return "en"
+    return None
+
+
 def _keep(w: str) -> bool:
     return len(w) > 2 and w not in STOP and not w.isdigit()
 
@@ -436,9 +460,15 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                 ranked[cid] = ranked.get(cid, 0) + 1 / (60 + rank)
                 matched.setdefault(cid, []).append("meaning")
 
-        if ranked and RECITAL_WEIGHT != 1 and mode_used != "filter":
-            for r in c.execute("SELECT id FROM clause.clauses WHERE id = ANY(%s) AND level='recital'", (list(ranked),)):
-                ranked[r["id"]] *= RECITAL_WEIGHT
+        if ranked and mode_used != "filter":
+            qlang = query_language(query_for_rank)
+            for r in c.execute("""SELECT c.id, c.level, d.jurisdiction
+                                  FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id
+                                  WHERE c.id = ANY(%s)""", (list(ranked),)):
+                w = RECITAL_WEIGHT if r["level"] == "recital" else 1.0
+                if qlang and qlang != "en" and r["jurisdiction"] == qlang.upper():
+                    w *= NATIONAL_LAW_WEIGHT        # asked in Latvian → Latvian law first
+                ranked[r["id"]] *= w
         ids = sorted(ranked, key=ranked.get, reverse=True)
         details, sources = {}, {}
         if ids:
