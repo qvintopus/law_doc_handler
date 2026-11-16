@@ -1,0 +1,101 @@
+# docai — AI-oriented legal document database
+
+Laws, regulations and marketplace terms, fetched from their official sites (or uploaded when a site blocks
+automated access), split into clauses (articles, paragraphs, points), mapped to the printed PDF pages, embedded
+for meaning-based search, versioned over time, and served to AI clients through MCP and REST with one scope filter
+(include / within / exclude / as of). Drafting from DOCX templates, with every cited clause tracked.
+Design: the shared "Design v2" doc.
+
+## Quick start (local Docker)
+
+```bash
+cp .env.example .env
+docker compose up -d postgres embeddings gotenberg   # first start downloads bge-m3 (~2.3 GB)
+docker compose run --rm docai docai migrate
+docker compose run --rm docai docai ingest              # every enabled source in sources.yaml
+docker compose run --rm docai docai templates sync
+docker compose up -d docai mcp worker                   # REST :8000, MCP :8001, scheduler
+```
+
+Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8001/mcp`).
+The web UI (search, documents, crawl status, change review, drafting) is at `http://localhost:8000/`.
+Set `DOCAI_API_KEY` in `.env` to require a key on REST and MCP (`Authorization: Bearer …`); see docs/DEPLOY.md.
+Without Docker for the app: `uv sync`, then the same commands as `uv run docai …` (Postgres on :5433,
+embeddings on :8080, Gotenberg on :3000).
+
+The embedding service runs on CPU (~1.3 clauses/s on 8 cores; ~5 GB RAM). Use `--no-embed` and `docai embed`
+later for big batches.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `docai ingest [--only ID] [--force] [--reparse] [--rebuild] [--no-embed]` | Fetch → parse → new version only if the text changed → embed. `--rebuild` re-parses in place after a parser change |
+| `docai upload ID FILE [--lang pl] [--url ORIGINAL]` | Ingest a saved page/PDF for a `mode: manual` source |
+| `docai embed` | Embed clauses without vectors |
+| `docai search "…" [--source ID] [--within ID:PATH] [--lang lv] [--as-of DATE]` | Search from the terminal |
+| `docai crawl status` / `failed` / `due` / `runs` | Crawl state per source and URL |
+| `docai changes` | Detected changes between versions, awaiting review |
+| `docai schedule [--run]` | Which sources are due (and queue them) |
+| `docai worker` | Scheduler + jobs (tick every 10 min, nightly eval 03:30) |
+| `docai notices` | Change / failure notices sent (webhook / e-mail, see `.env.example`) |
+| `docai templates sync` / `list` / `render ID values.json [--cite ID]` | Templates and drafts |
+| `docai eval [--mode keyword --mode semantic --mode hybrid]` | Golden-set retrieval quality (tests/golden.yaml) |
+| `docai check-listing "title" [--description …] [--marketplace allegro]` | Listing vs banned/restricted rules (rules.yaml) + related clauses |
+| `docai serve` / `docai mcp` | REST API / MCP server |
+
+## Sources and readers
+
+| Reader | Sites | Notes |
+|---|---|---|
+| `eurlex` | EUR-Lex by CELEX | HTML structure + official PDF pages; any language (`languages: [en, lv]`) |
+| `likumilv` | likumi.lv by id | Laws and MK rules; Latvian superscript numbering kept in paths (`Art. 4¹`); EU directives a law transposes → references. robots.txt forbids historic versions, so versions accumulate from our own snapshots |
+| `webdoc` | any page or uploaded HTML/PDF/TXT | Sections from headings and numbering (`§ 4`, `4.2`); used for marketplace terms |
+| `riigiteataja` | Riigi Teataja act XML (Estonia) | `translation_id` for English translations, or upload the XML saved from the act page |
+
+Lithuanian e-TAR is behind a Cloudflare challenge: use `webdoc` + `docai upload` for LT acts.
+
+Allegro, eBay and Ovoko block automated access (bot protection / robots.txt), so their entries are
+`mode: manual`: save the page (or PDF) in a browser and run `docai upload`.
+
+## How refetching is avoided
+
+1. URLs are normalized and stored once in `crawl.urls`.
+2. Not due (`next_fetch_at` in the future) → skipped; `--force` bypasses.
+3. Conditional GET with stored ETag / Last-Modified → `304` downloads nothing.
+4. Same cleaned-content hash → `unchanged`: no snapshot, no parse.
+5. Same parsed structure → no new document version.
+6. Same clause text → embedding copied, not recomputed.
+
+Unchanged fetches double the recrawl interval (capped); a change resets it to the source's schedule.
+A real change creates a new version (old one gets `valid_to`), a clause-level diff in `crawl.changes`, a notice,
+and marks generated drafts citing changed clauses as `needs_review`.
+
+## Layout
+
+```
+migrations/               001 five stores (crawl, source, clause, vector, templates) · 002 notices · 003 eval
+src/docai/crawl/          URL normalization, polite fetcher, crawl state
+src/docai/sites/          readers: eurlex, likumilv, webdoc, riigiteataja
+src/docai/static/         web UI (single page over the REST API) · auth.py optional API key
+src/docai/ingest.py       pipeline, versioning, uploads, rebuild
+src/docai/search.py       Scope filter + hybrid search (keyword ∪ vectors, RRF)
+src/docai/tools.py        functions behind MCP (mcp_server.py) and REST (api.py)
+src/docai/templates.py    DOCX templates → drafts (+PDF via Gotenberg)
+src/docai/worker.py       Procrastinate scheduler/worker · notify.py notices · evaluate.py golden set
+templates/<id>/           template.yaml + template.docx (make_docx.py builds the sample)
+sources.yaml              what to ingest
+```
+
+## Listing checker
+
+`rules.yaml` holds explicit rules (multilingual terms → verdict → legal-basis clauses). Today: airbags and seat-belt
+pretensioners (LV pyrotechnics law Art. 12(9)). Add marketplace bans once their documents are uploaded. The checker
+also returns related clauses from sources tagged `topic:banned-goods`; "no rule matched" is not a clearance.
+Available as MCP `check_listing`, REST `POST /listings/check`, the UI's "Listing check" tab and the CLI.
+
+## Search quality
+
+`docai eval` runs tests/golden.yaml (44 questions in EN/LV/RU with known answering clauses). Current results:
+hybrid recall@5 1.00, recall@10 1.00, MRR 0.74 (semantic alone MRR 0.78, keyword alone recall@10 0.40).
+The worker re-runs it nightly and sends a notice if recall drops. Add a question whenever a real query fails.

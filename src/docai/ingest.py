@@ -1,0 +1,328 @@
+"""`docai ingest`: manifest entry → fetch (crawl state) → parse → new version if changed → pages → embed.
+
+Every step is skipped when its input did not change:
+  URL not due / 304 / same content hash  → no snapshot, no parse
+  same parsed structure hash             → no new document version
+  same clause text (by hash)             → embedding copied, not recomputed
+"""
+import logging
+import re
+from datetime import date
+from pathlib import Path
+
+import yaml
+from psycopg.types.json import Jsonb
+
+from . import embed, files
+from .config import settings
+from .crawl import state
+from .crawl.fetcher import Fetcher
+from .db import conn
+from .model import flatten, structure_hash
+from .pages import map_pages, pdf_pages
+from .sites import get_reader
+
+log = logging.getLogger(__name__)
+
+DEF_HEADING = re.compile(r"definit|definīc|apibrėž|mõist|определ|termin", re.I)
+DEF_TERM = re.compile(r"^\s*[‘'“\"«„]([^’'”\"»“]{1,100})[’'”\"»“]")    # EU: ‘deployer’ means …
+DEF_DASH = re.compile(r"^\s*([^—–:;]{2,90}?)\s+[—–]\s")                  # LV: patērētājs — fiziskā persona …
+
+
+def load_manifest(path: Path | None = None) -> list[dict]:
+    p = path or settings().manifest
+    data = yaml.safe_load(Path(p).read_text()) or {}
+    entries = data.get("sources", data) if isinstance(data, dict) else data
+    ids = [e["id"] for e in entries]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate source ids in manifest")
+    return entries
+
+
+def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigger: str = "manual",
+                 do_embed: bool = True, fetcher: Fetcher | None = None, rebuild: bool = False) -> dict:
+    """rebuild=True re-parses stored snapshots and replaces the current version in place (after a parser
+    improvement): no new version, no change record; embeddings are reused by text hash."""
+    reader = get_reader(entry["site"])
+    state.upsert_source(entry)
+    run_id = state.start_run(entry["id"], "forced" if force else trigger)
+    stats = _new_stats()
+    base = state.schedule_seconds(entry.get("schedule"))
+    own_fetcher = fetcher is None
+    try:
+        snaps: dict[str, dict[str, tuple[int | None, bool]]] = {}
+        if entry.get("mode") == "manual":
+            snaps = _latest_uploads(entry["id"])       # files come from `docai upload`
+            if not snaps:
+                stats["errors"].append("manual source: no uploaded file yet (docai upload ID FILE)")
+        else:
+            fetcher = fetcher or Fetcher()
+            for t in reader.targets(entry):
+                u = state.ensure_url(entry["id"], t.url, t.role, t.language)
+                out = state.fetch_url(fetcher, run_id, u, base, reader.clean_hash, force=force,
+                                      respect_robots=entry.get("respect_robots", True))
+                stats[out.result] = stats.get(out.result, 0) + 1
+                if out.result in ("new", "changed"):
+                    stats["fetched"] += 1
+                snaps.setdefault(t.language, {})[t.role] = (out.snapshot_id, out.changed)
+        _process(entry, reader, snaps, stats, reparse or rebuild, do_embed, rebuild)
+        status = "partial" if stats["errors"] or stats["failed"] or stats["blocked"] else "ok"
+        state.finish_run(run_id, stats, status)
+    except Exception as e:
+        log.exception("ingest %s failed", entry["id"])
+        state.finish_run(run_id, stats, "failed", f"{type(e).__name__}: {e}")
+        raise
+    finally:
+        if own_fetcher and fetcher is not None:
+            fetcher.close()
+    return {"source": entry["id"], "run": run_id, **stats}
+
+
+def _new_stats() -> dict:
+    return {"fetched": 0, "not_due": 0, "not_modified": 0, "unchanged": 0, "changed": 0, "new": 0, "uploaded": 0,
+            "failed": 0, "blocked": 0, "gone": 0, "versions": 0, "embedded": 0, "reused": 0, "errors": [],
+            "changes": []}
+
+
+def _process(entry, reader, snaps, stats, reparse=False, do_embed=True, rebuild=False) -> None:
+    """Parse and store every language whose snapshots changed, then embed."""
+    for lang, by_role in snaps.items():
+        html_snap, html_changed = by_role.get("html", (None, False))
+        pdf_snap, pdf_changed = by_role.get("pdf", (None, False))
+        if html_snap is None:
+            stats["errors"].append(f"{lang}: no snapshot available")
+            continue
+        if pdf_snap is None and _snapshot_is_pdf(html_snap):
+            pdf_snap = html_snap                       # an uploaded PDF is both the text and the pages
+        current = _current_doc(entry["id"], lang)
+        if not (reparse or current is None or html_changed or pdf_changed
+                or current["html_snapshot_id"] != html_snap or current["pdf_snapshot_id"] != pdf_snap):
+            continue
+        doc_id = _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, rebuild)
+        if doc_id and not rebuild:
+            stats["versions"] += 1
+        elif doc_id:
+            stats["rebuilt"] = stats.get("rebuilt", 0) + 1
+    if do_embed:
+        for lang in snaps:
+            cur = _current_doc(entry["id"], lang)
+            if cur:
+                try:
+                    r = embed.embed_document(cur["id"])
+                    stats["embedded"] += r["embedded"]
+                    stats["reused"] += r["reused"]
+                except embed.EmbedUnavailable as e:
+                    stats["errors"].append(f"embedding skipped: {e} (run `docai embed` later)")
+                    break
+    if rebuild and do_embed and not any(e.startswith("embedding skipped") for e in stats["errors"]):
+        _drop_rebuilt(entry["id"])      # otherwise kept hidden so `docai embed` can still reuse their vectors
+
+
+def _drop_rebuilt(source_id: str | None = None) -> None:
+    """Delete versions replaced by a rebuild (after their embeddings could be reused)."""
+    with conn() as c:
+        c.execute("""DELETE FROM source.documents WHERE meta ? 'replaced_by_rebuild'
+                     AND (%s::text IS NULL OR source_id=%s)""", (source_id, source_id))
+
+
+def _latest_uploads(source_id: str) -> dict:
+    with conn() as c:
+        rows = c.execute("""SELECT language, role, last_snapshot_id FROM crawl.urls
+                            WHERE source_id=%s AND last_snapshot_id IS NOT NULL""", (source_id,)).fetchall()
+    out: dict = {}
+    for r in rows:
+        out.setdefault(r["language"], {})[r["role"]] = (r["last_snapshot_id"], False)
+    return out
+
+
+def _snapshot_is_pdf(snap_id: int) -> bool:
+    with conn() as c:
+        r = c.execute("SELECT content_type, file_ref FROM crawl.snapshots WHERE id=%s", (snap_id,)).fetchone()
+    return bool(r) and ("pdf" in (r["content_type"] or "") or r["file_ref"].endswith(".pdf"))
+
+
+CONTENT_TYPES = {".pdf": "application/pdf", ".html": "text/html", ".htm": "text/html", ".txt": "text/plain",
+                 ".md": "text/plain", ".xml": "application/xml"}
+
+
+def upload(entry: dict, path: Path, language: str | None = None, original_url: str | None = None,
+           do_embed: bool = True) -> dict:
+    """Store a file for a (manual) source as a snapshot and ingest it. Same content → nothing new."""
+    reader = get_reader(entry["site"])
+    lang = language or entry.get("language") or (entry.get("languages") or ["en"])[0]
+    state.upsert_source(entry)
+    run_id = state.start_run(entry["id"], "manual")
+    stats = _new_stats()
+    try:
+        data = Path(path).read_bytes()
+        ct = CONTENT_TYPES.get(Path(path).suffix.lower(), "application/octet-stream")
+        url = original_url or entry.get("url") or f"upload://{entry['id']}/{lang}"
+        u = state.ensure_url(entry["id"], url, "html", lang)
+        out = state.record_upload(run_id, u, data, ct, reader.clean_hash, Path(path).name)
+        stats[out.result] = stats.get(out.result, 0) + 1
+        _process(entry, reader, {lang: {"html": (out.snapshot_id, out.changed)}}, stats, do_embed=do_embed)
+        state.finish_run(run_id, stats, "partial" if stats["errors"] else "ok")
+    except Exception as e:
+        state.finish_run(run_id, stats, "failed", f"{type(e).__name__}: {e}")
+        raise
+    return {"source": entry["id"], "run": run_id, **stats}
+
+
+def _current_doc(source_id: str, lang: str) -> dict | None:
+    with conn() as c:
+        return c.execute("""SELECT * FROM source.documents WHERE source_id=%s AND language=%s AND valid_to IS NULL""",
+                         (source_id, lang)).fetchone()
+
+
+def _snapshot_bytes(snap_id: int | None) -> bytes | None:
+    if snap_id is None:
+        return None
+    with conn() as c:
+        ref = c.execute("SELECT file_ref FROM crawl.snapshots WHERE id=%s", (snap_id,)).fetchone()["file_ref"]
+    return files.get(ref)
+
+
+def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, rebuild=False) -> int | None:
+    parsed = reader.parse(_snapshot_bytes(html_snap), entry, lang)
+    rows = flatten(parsed.nodes)
+    if not rows:
+        stats["errors"].append(f"{lang}: parser produced no clauses")
+        return None
+    shash = structure_hash(rows)
+    pages: list[str] = []
+    if pdf_snap:
+        try:
+            pages = pdf_pages(_snapshot_bytes(pdf_snap))
+            map_pages(rows, pages)
+        except Exception as e:
+            stats["errors"].append(f"{lang}: PDF pages failed: {e}")
+
+    with conn() as c:
+        if current and current["content_hash"] == shash:
+            # Same text, new snapshot bytes (or pages now available): refresh pointers, no new version.
+            c.execute("UPDATE source.documents SET html_snapshot_id=%s, pdf_snapshot_id=%s WHERE id=%s",
+                      (html_snap, pdf_snap, current["id"]))
+            if pages and current["page_count"] == 0:
+                ids = {r["path"]: r["id"] for r in c.execute(
+                    "SELECT id, path FROM clause.clauses WHERE doc_id=%s", (current["id"],))}
+                for r in rows:
+                    r["id"] = ids.get(r["path"])
+                _store_pages(c, current["id"], pages, [r for r in rows if r["id"]], update_clauses=True)
+            return None
+
+        today = date.today()
+        old_hashes: dict[str, str] = {}
+        if current and rebuild:
+            # same version, better parse: hide the old row now, delete it after embeddings were reused
+            c.execute("""UPDATE source.documents SET valid_to=COALESCE(valid_from, DATE '1900-01-01'),
+                         meta = meta || '{"replaced_by_rebuild": true}' WHERE id=%s""", (current["id"],))
+        elif current:
+            old_hashes = {r["path"]: r["content_hash"] for r in c.execute(
+                "SELECT path, content_hash FROM clause.clauses WHERE doc_id=%s AND is_unit", (current["id"],))}
+            c.execute("UPDATE source.documents SET valid_to=%s WHERE id=%s", (today, current["id"]))
+
+        doc_id = c.execute(
+            """INSERT INTO source.documents (source_id, external_id, eli, title, short_title, jurisdiction, doc_type,
+                   language, version_label, valid_from, content_hash, html_snapshot_id, pdf_snapshot_id, tags, meta)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (entry["id"], entry.get("celex") or entry.get("external_id"), parsed.eli, parsed.title, parsed.short_title,
+             entry.get("jurisdiction", reader.jurisdiction), parsed.doc_type or entry.get("doc_type", "act"), lang,
+             entry.get("version"),
+             (current["valid_from"] if rebuild else today) if current
+             else (entry.get("valid_from") or parsed.meta.get("valid_from")),
+             shash, html_snap, pdf_snap,
+             entry.get("tags", []), Jsonb(parsed.meta)),
+        ).fetchone()["id"]
+
+        ids = [r["id"] for r in c.execute("SELECT nextval('clause.clauses_id_seq') AS id FROM generate_series(1, %s)",
+                                          (len(rows),))]
+        for r, i in zip(rows, ids):
+            r["id"] = i
+        with c.cursor() as cur:
+            with cur.copy("""COPY clause.clauses (id, doc_id, parent_id, ord, path, ancestors, level, label, heading,
+                                text, full_text, is_unit, page_start, page_end, content_hash) FROM STDIN""") as cp:
+                for r in rows:
+                    cp.write_row((r["id"], doc_id, ids[r["parent_idx"]] if r["parent_idx"] is not None else None,
+                                  r["ord"], r["path"], r["ancestors"], r["level"], r["label"], r["heading"], r["text"],
+                                  r["full_text"], r["is_unit"], r.get("page_start"), r.get("page_end"),
+                                  r["content_hash"]))
+        if pages:
+            _store_pages(c, doc_id, pages, rows, update_clauses=False)   # pages already in the COPY
+        _store_definitions(c, doc_id, rows)
+        _store_references(c, doc_id, rows, parsed.meta.get("references", []))
+
+        if current and not rebuild:
+            new_hashes = {r["path"]: r["content_hash"] for r in rows if r["is_unit"]}
+            diff = {"added": sorted(set(new_hashes) - set(old_hashes)),
+                    "removed": sorted(set(old_hashes) - set(new_hashes)),
+                    "changed": sorted(p for p in new_hashes.keys() & old_hashes.keys()
+                                      if new_hashes[p] != old_hashes[p])}
+            ch = c.execute("""INSERT INTO crawl.changes (source_id, language, old_document_id, new_document_id, diff)
+                              VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+                           (entry["id"], lang, current["id"], doc_id, Jsonb(diff))).fetchone()["id"]
+            stats["changes"].append({"id": ch, "language": lang, "added": len(diff["added"]),
+                                     "changed": len(diff["changed"]), "removed": len(diff["removed"])})
+            # Drafts citing a changed or removed clause need a human look.
+            touched = diff["changed"] + diff["removed"]
+            if touched:
+                c.execute("""UPDATE templates.generated_documents g SET status='needs_review'
+                             WHERE status <> 'needs_review' AND EXISTS (
+                               SELECT 1 FROM clause.clauses x WHERE x.id = ANY(g.cited_clause_ids)
+                                 AND x.doc_id=%s AND x.path = ANY(%s))""", (current["id"], touched))
+        log.info("stored %s [%s] as document %s: %d clauses, %d pages", entry["id"], lang, doc_id, len(rows), len(pages))
+        return doc_id
+
+
+def _store_pages(c, doc_id: int, pages: list[str], rows: list[dict], update_clauses: bool) -> None:
+    c.execute("DELETE FROM source.pages WHERE doc_id=%s", (doc_id,))
+    with c.cursor() as cur:
+        with cur.copy("COPY source.pages (doc_id, page_no, text) FROM STDIN") as cp:
+            for i, t in enumerate(pages, 1):
+                cp.write_row((doc_id, i, t))
+        cur.execute("UPDATE source.documents SET page_count=%s WHERE id=%s", (len(pages), doc_id))
+        if update_clauses:
+            cur.executemany("UPDATE clause.clauses SET page_start=%s, page_end=%s WHERE id=%s",
+                            [(r.get("page_start"), r.get("page_end"), r["id"]) for r in rows])
+
+
+def _store_definitions(c, doc_id: int, rows: list[dict]) -> None:
+    by_idx = {r["ord"]: r for r in rows}
+    defs = []
+    for r in rows:
+        if r["level"] != "point" or r["parent_idx"] is None:
+            continue
+        parent = by_idx[r["parent_idx"]]
+        art = parent if parent["level"] == "article" else by_idx.get(parent["parent_idx"]) if parent["parent_idx"] is not None else None
+        if not art or not DEF_HEADING.search(art.get("heading") or ""):
+            continue
+        m = DEF_TERM.match(r["text"]) or DEF_DASH.match(r["text"])
+        if m:
+            term = m[1].strip()
+            defs.append((doc_id, r["id"], term, term.lower()))
+    if defs:
+        with c.cursor() as cur:
+            cur.executemany("INSERT INTO clause.definitions (doc_id, clause_id, term, term_norm) VALUES (%s,%s,%s,%s)", defs)
+
+
+def _store_references(c, doc_id: int, rows: list[dict], refs: list[dict]) -> None:
+    """Links to other acts (e.g. 'transposes' Directive 2019/771). Resolved to the act's loaded document if any."""
+    by_path = {r["path"]: r["id"] for r in rows}
+    vals = [(by_path[r["from_path"]], r["celex"], r.get("to_path"), r.get("kind", "refers_to"))
+            for r in refs if r.get("from_path") in by_path]
+    if not vals:
+        return
+    with c.cursor() as cur:
+        cur.executemany("""INSERT INTO clause.references (from_clause_id, to_external_id, to_path, kind)
+                           VALUES (%s,%s,%s,%s)""", vals)
+
+
+def embed_pending() -> dict:
+    with conn() as c:
+        docs = [r["id"] for r in c.execute("SELECT id FROM source.documents WHERE valid_to IS NULL ORDER BY id")]
+    total = {"embedded": 0, "reused": 0}
+    for d in docs:
+        r = embed.embed_document(d)
+        total["embedded"] += r["embedded"]
+        total["reused"] += r["reused"]
+    _drop_rebuilt()
+    return total

@@ -1,0 +1,67 @@
+# docai — local v1. `docker compose up -d` then `docker compose run --rm docai docai migrate`.
+name: docai
+
+x-docai: &docai
+  build: .
+  image: docai:dev
+  env_file: .env
+  environment:
+    DOCAI_DATABASE_URL: postgresql://docai:docai@postgres:5432/docai
+    DOCAI_EMBED_URL: http://embeddings:80
+    DOCAI_GOTENBERG_URL: http://gotenberg:3000
+    DOCAI_FILES_DIR: /data/files
+  volumes:
+    - ./data/files:/data/files
+    - ./sources.yaml:/app/sources.yaml:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: docai
+      POSTGRES_PASSWORD: docai
+      POSTGRES_DB: docai
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docai -d docai"]
+      interval: 3s
+      retries: 20
+
+  # Multilingual embeddings (LV, LT, ET, EN, RU, PL). CPU image; ~5 GB RAM.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.7
+    # Small batches keep warm-up memory low (clause texts are <= ~2k tokens); raise on bigger machines.
+    command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "4096", "--max-client-batch-size", "16", "--auto-truncate"]
+    mem_limit: 6g
+    ports: ["127.0.0.1:8080:80"]
+    volumes: [hfcache:/data]
+
+  # REST API for web apps.
+  docai:
+    <<: *docai
+    command: ["docai", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["127.0.0.1:8000:8000"]
+
+  # MCP server for Claude Code (streamable HTTP at http://localhost:8001/mcp).
+  mcp:
+    <<: *docai
+    command: ["docai", "mcp", "--host", "0.0.0.0", "--port", "8001"]
+    ports: ["127.0.0.1:8001:8001"]
+
+  # Scheduler + job worker: every 10 min queues due sources; sends change/failure notices.
+  worker:
+    <<: *docai
+    command: ["docai", "worker"]
+
+  # DOCX -> PDF for generated drafts.
+  gotenberg:
+    image: gotenberg/gotenberg:8
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  pgdata:
+  hfcache:

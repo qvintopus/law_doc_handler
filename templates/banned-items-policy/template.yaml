@@ -1,0 +1,45 @@
+id: banned-items-policy
+name: Banned and restricted items policy for partner sellers
+language: en
+file: template.docx
+instructions: |
+  Fill this policy for a marketplace's partner sellers (dismantlers listing used car parts).
+  - banned_items: parts that may never be listed; restricted_items: parts allowed only with conditions.
+  - For each item give a short `reason` and cite the clause it rests on (use `search`, then pass the
+    clause ids as cited_clause_ids). The template's legal basis is added automatically.
+  - Keep plain language (P2B Regulation Art. 3: terms must be plain and intelligible).
+  - The output is a DRAFT for lawyer review, never a final document.
+variables:
+  type: object
+  required: [platform_name, company_name, effective_date, banned_items]
+  additionalProperties: false
+  properties:
+    platform_name: {type: string}
+    company_name: {type: string}
+    company_address: {type: string}
+    effective_date: {type: string, format: date}
+    contact_email: {type: string}
+    banned_items:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        required: [item, reason]
+        properties:
+          item: {type: string}
+          reason: {type: string}
+    restricted_items:
+      type: array
+      items:
+        type: object
+        required: [item, condition]
+        properties:
+          item: {type: string}
+          condition: {type: string}
+    enforcement:
+      type: string
+      description: what happens to violating listings (removal, suspension, notice to the seller)
+legal_basis:
+  - {source_id: lv-pyrotechnics, path: "Art. 12(9)", language: lv}
+  - {source_id: eu-dsa, path: "Art. 16(1)", language: en}
+  - {source_id: eu-dsa, path: "Art. 30(1)", language: en}

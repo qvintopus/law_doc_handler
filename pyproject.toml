@@ -1,0 +1,40 @@
+[project]
+name = "docai"
+version = "0.1.0"
+description = "AI-oriented legal document database: crawl, parse, search and draft from laws"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "httpx>=0.27",
+  "lxml>=5.3",
+  "cssselect>=1.2",
+  "docxtpl>=0.19",
+  "jsonschema>=4.23",
+  "mcp>=1.20,<2",
+  "numpy>=2.0",
+  "pgvector>=0.3",
+  "procrastinate>=3.0",
+  "psycopg[binary,pool]>=3.2",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "pypdf>=5.1",
+  "pyyaml>=6.0",
+  "typer>=0.13",
+]
+
+[project.scripts]
+docai = "docai.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/docai"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

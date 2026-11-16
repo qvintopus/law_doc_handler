@@ -1,0 +1,64 @@
+"""A reader knows one site: which URLs make up a source, how to hash content stably, how to parse it."""
+import hashlib
+import re
+from dataclasses import dataclass
+
+from lxml import html as lhtml
+
+from ..model import ParsedDoc
+
+
+@dataclass
+class Target:
+    url: str
+    role: str            # html | pdf
+    language: str
+
+
+class Reader:
+    site: str = ""
+    jurisdiction: str = ""
+
+    def targets(self, entry: dict) -> list[Target]:
+        raise NotImplementedError
+
+    def parse(self, data: bytes, entry: dict, language: str) -> ParsedDoc:
+        raise NotImplementedError
+
+    # Stable hash: ignore scripts, comments and whitespace so per-request noise is not a "change".
+    def clean_hash(self, data: bytes, content_type: str | None) -> str:
+        ct = (content_type or "").lower()
+        if "pdf" in ct or data[:5] == b"%PDF-":
+            from ..pages import pdf_text_hash
+            return pdf_text_hash(data)
+        if "html" in ct or "xml" in ct or data.lstrip()[:1] == b"<":
+            doc = html_doc(data)
+            for bad in doc.xpath("//script|//style|//noscript|//comment()"):
+                if bad.getparent() is not None:
+                    bad.drop_tree()
+            text = re.sub(r"\s+", " ", doc.text_content()).strip()
+            return hashlib.sha256(text.encode()).hexdigest()
+        return hashlib.sha256(data).hexdigest()
+
+
+def html_doc(data: bytes):
+    """Parse HTML bytes; pages without a charset declaration are read as UTF-8 (not lxml's Latin-1 default)."""
+    head = data[:4096].lower()
+    if b"charset" in head or b"encoding=" in head:
+        return lhtml.fromstring(data)
+    return lhtml.fromstring(data.decode("utf-8", errors="replace"))
+
+
+_READERS: dict[str, Reader] = {}
+
+
+def register(cls):
+    _READERS[cls.site] = cls()
+    return cls
+
+
+def get_reader(site: str) -> Reader:
+    try:
+        return _READERS[site]
+    except KeyError:
+        raise ValueError(f"no reader for site '{site}' (known: {', '.join(sorted(_READERS))})") from None

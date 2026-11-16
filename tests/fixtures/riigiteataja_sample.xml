@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oigusakt xmlns="tyviseadus_1_10.02.2010"><metaandmed><dokumentLiik>seadus</dokumentLiik><globaalID>999</globaalID>
+<kehtivus><kehtivuseAlgus>2026-01-01+02:00</kehtivuseAlgus></kehtivus></metaandmed>
+<aktinimi><nimi><pealkiri>Test Act</pealkiri></nimi></aktinimi>
+<sisu><peatykk><peatykkNr>1</peatykkNr><kuvatavNr><![CDATA[Chapter 1]]></kuvatavNr><peatykkPealkiri>GENERAL</peatykkPealkiri>
+<jagu><jaguNr>1</jaguNr><jaguPealkiri>Scope</jaguPealkiri>
+<paragrahv><paragrahvNr>1</paragrahvNr><kuvatavNr><![CDATA[§ 1. ]]></kuvatavNr><paragrahvPealkiri>Airbags</paragrahvPealkiri>
+<loige><loigeNr>1</loigeNr><kuvatavNr><![CDATA[(1)]]></kuvatavNr><sisuTekst><tavatekst>It is prohibited to sell:</tavatekst></sisuTekst>
+<alampunkt><alampunktNr>1</alampunktNr><kuvatavNr><![CDATA[1) ]]></kuvatavNr><sisuTekst><tavatekst>airbag modules;</tavatekst></sisuTekst></alampunkt></loige>
+<loige><loigeNr ylaIndeks="1">1</loigeNr><kuvatavNr><![CDATA[(1<sup>1</sup>)]]></kuvatavNr><sisuTekst><tavatekst>Inserted subsection.</tavatekst></sisuTekst></loige>
+</paragrahv>
+<paragrahv><paragrahvNr ylaIndeks="1">1</paragrahvNr><kuvatavNr><![CDATA[§ 1<sup>1</sup>. ]]></kuvatavNr><paragrahvPealkiri>Inserted</paragrahvPealkiri>
+<loige><loigeNr></loigeNr><sisuTekst><tavatekst>Single unnumbered text.</tavatekst></sisuTekst></loige></paragrahv>
+</jagu></peatykk></sisu></oigusakt>

@@ -1,0 +1,33 @@
+# Listing rules for the listing checker (`docai check-listing`, MCP check_listing, REST /listings/check).
+# A rule matches when any of its terms appears in the listing text (case-insensitive; a term matches word starts,
+# so "airbag" also matches "airbags"). verdict: ban | restrict | review.
+# legal_basis must point at loaded clauses (source_id:path) — add rules only with a basis you can cite.
+# Marketplace-specific bans (Allegro Załącznik 1, eBay vehicle parts policy, …) belong here too once those
+# documents are uploaded, with `marketplaces: [allegro]` to limit where they apply.
+rules:
+  - id: pyrotechnic-airbag
+    name: Airbag modules, inflators and gas generators
+    verdict: ban
+    note: Vehicle pyrotechnic articles (category P1) may be supplied only to people who need them professionally;
+      a marketplace open to consumers should not list them.
+    terms:
+      en: [airbag, air bag, inflator, gas generator, srs module]
+      lv: [drošības spilven, gāzes ģenerator]
+      lt: [oro pagalv]
+      et: [turvapadi, turvapadja]
+      pl: [poduszka powietrzna, poduszki powietrzne, napinacz pirotechniczny]
+      ru: [подушка безопасности, подушки безопасности, пиропатрон]
+    legal_basis: ["lv-pyrotechnics:Art. 12(9)"]
+
+  - id: pyrotechnic-pretensioner
+    name: Seat-belt pretensioners
+    verdict: ban
+    note: Same restriction as airbags (P1 pyrotechnic articles for vehicles).
+    terms:
+      en: [pretensioner, seat belt tensioner, belt tensioner]
+      lv: [drošības jostu nospriegot, jostas nospriegotāj]
+      lt: [diržo įtempik]
+      et: [turvavöö eelpingut]
+      pl: [napinacz pasa, napinacze pasów]
+      ru: [преднатяжитель ремня, натяжитель ремня]
+    legal_basis: ["lv-pyrotechnics:Art. 12(9)"]

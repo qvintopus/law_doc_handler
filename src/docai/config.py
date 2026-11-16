@@ -1,0 +1,38 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="DOCAI_", env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://docai:docai@localhost:5433/docai"
+    embed_url: str = "http://localhost:8080"
+    gotenberg_url: str = "http://localhost:3000"
+    embed_model: str = "BAAI/bge-m3"
+    embed_batch: int = 16
+    files_dir: Path = Path("data/files")
+    manifest: Path = Path("sources.yaml")
+    user_agent: str = "docai/0.1 (+legal research crawler)"
+    min_delay_seconds: float = 2.0          # per domain
+    request_timeout: float = 60.0
+    max_retries: int = 3
+    max_fail_count: int = 5                 # then status=failed, no more automatic retries
+    max_interval_days: int = 30             # adaptive recrawl ceiling
+    log_level: str = "INFO"
+    api_key: str | None = None              # when set, REST + MCP require it (Bearer or X-API-Key)
+    # notices (all optional; without them notices are only logged in ops.notifications)
+    notify_webhook: str | None = None       # Slack/Mattermost/Discord incoming webhook URL
+    notify_email_to: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "docai@localhost"
+    smtp_starttls: bool = True
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

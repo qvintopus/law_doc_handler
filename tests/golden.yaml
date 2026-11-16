@@ -1,0 +1,52 @@
+# Golden questions: each lists the clause(s) that answer it. A hit = a result with that path, or a sub-/parent
+# clause of it (e.g. 'Art. 5(1)(a)' counts for 'Art. 5(1)'). `docai eval` reports recall@5/@10 and MRR.
+# Questions are mixed EN / LV / RU on purpose: answers must be found across languages.
+questions:
+  # ── AI Act ──
+  - {q: "Which AI practices are prohibited?", expect: [eu-ai-act:Art. 5(1)]}
+  - {q: "subliminal manipulation techniques that distort behaviour", expect: [eu-ai-act:Art. 5(1)]}
+  - {q: "What is a deployer of an AI system?", expect: [eu-ai-act:Art. 3(4)]}
+  - {q: "definition of provider under the AI Act", expect: [eu-ai-act:Art. 3(3)]}
+  - {q: "staff must have sufficient AI literacy", expect: [eu-ai-act:Art. 4]}
+  - {q: "users must be told they are talking to a chatbot", expect: [eu-ai-act:Art. 50(1)]}
+  - {q: "marking AI-generated images and synthetic content as artificially generated", expect: [eu-ai-act:Art. 50(2)]}
+  - {q: "when is an AI system high-risk", expect: [eu-ai-act:Art. 6(1), eu-ai-act:Art. 6(2)]}
+  - {q: "obligations of deployers of high-risk AI systems to follow instructions for use", expect: [eu-ai-act:Art. 26(1)]}
+  - {q: "fines for using prohibited AI practices", expect: [eu-ai-act:Art. 99(3)]}
+  - {q: "when does the AI Act apply, dates of application", expect: [eu-ai-act:Art. 113]}
+  - {q: "definition of AI system machine-based", expect: [eu-ai-act:Art. 3(1)]}
+  - {q: "Kādas mākslīgā intelekta prakses ir aizliegtas?", expect: [eu-ai-act:Art. 5(1)]}
+  - {q: "Кто считается внедряющим лицом (deployer) системы ИИ?", expect: [eu-ai-act:Art. 3(4)]}
+  - {q: "Нужно ли сообщать пользователю, что он общается с ИИ?", expect: [eu-ai-act:Art. 50(1)]}
+  # ── DSA ──
+  - {q: "hosting provider liability exemption for illegal content", expect: [eu-dsa:Art. 6(1)]}
+  - {q: "no general obligation to monitor content", expect: [eu-dsa:Art. 8]}
+  - {q: "single point of contact for authorities", expect: [eu-dsa:Art. 11(1)]}
+  - {q: "terms and conditions must describe content moderation restrictions", expect: [eu-dsa:Art. 14(1)]}
+  - {q: "notice and action mechanism to report illegal listings", expect: [eu-dsa:Art. 16(1)]}
+  - {q: "statement of reasons when a listing is removed", expect: [eu-dsa:Art. 17(1)]}
+  - {q: "internal complaint-handling system against moderation decisions", expect: [eu-dsa:Art. 20(1)]}
+  - {q: "out-of-court dispute settlement body", expect: [eu-dsa:Art. 21(1)]}
+  - {q: "trusted flaggers notices priority", expect: [eu-dsa:Art. 22(1)]}
+  - {q: "suspend users who frequently provide manifestly illegal content", expect: [eu-dsa:Art. 23(1)]}
+  - {q: "dark patterns deceptive interface design", expect: [eu-dsa:Art. 25(1)]}
+  - {q: "advertising transparency who paid for the ad", expect: [eu-dsa:Art. 26(1)]}
+  - {q: "recommender system parameters in terms", expect: [eu-dsa:Art. 27(1)]}
+  - {q: "online protection of minors", expect: [eu-dsa:Art. 28(1)]}
+  - {q: "marketplace must collect trader name, address and registration number before listing", expect: [eu-dsa:Art. 30(1)]}
+  - {q: "interface must let traders give product safety information (compliance by design)", expect: [eu-dsa:Art. 31(1)]}
+  - {q: "inform consumers who bought an illegal product", expect: [eu-dsa:Art. 32(1)]}
+  - {q: "what is an online platform", expect: [eu-dsa:Art. 3(i)]}
+  - {q: "small and micro enterprises exempt from online platform obligations", expect: [eu-dsa:Art. 19(1)]}
+  - {q: "Tirgotāju izsekojamība tiešsaistes tirdzniecības vietās", expect: [eu-dsa:Art. 30(1)]}
+  - {q: "Как сообщить о незаконном объявлении на платформе?", expect: [eu-dsa:Art. 16(1)]}
+  # ── Latvian law ──
+  - {q: "Vai drīkst pārdot drošības spilvenus privātpersonām?", expect: [lv-pyrotechnics:Art. 12(9)]}
+  - {q: "can airbags and seat-belt pretensioners be sold to consumers", expect: [lv-pyrotechnics:Art. 12(9)]}
+  - {q: "airbags sold to consumers", expect: [lv-pyrotechnics:Art. 12(9)]}
+  - {q: "kas ir patērētājs", expect: [lv-ptal:Art. 1 pt 3]}
+  - {q: "apstrādes uzņēmums nolietotu transportlīdzekļu definīcija", expect: [lv-elv-law:Art. 1 pt 2]}
+  # ── exact terms (keyword search should help here) ──
+  - {q: "autokapsēta", expect: [lv-elv-law:Art. 1 pt 1]}
+  - {q: "P1 kategorijas pirotehniskie izstrādājumi drošības jostu nospriegošanas sistēmas", expect: [lv-pyrotechnics:Art. 12(9)]}
+  - {q: "Patērētāju tiesību aizsardzības centrs funkcijas", expect: [lv-ptal:Art. 25(4)]}

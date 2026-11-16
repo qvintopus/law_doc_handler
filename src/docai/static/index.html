@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docai</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #2f5d8a; --accent-soft: #e7eef6; --ok: #2e7d4f; --warn: #a45d00; --bad: #b3261e;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33322f;
+            --accent: #8db4dc; --accent-soft: #23303d; --ok: #6fc28f; --warn: #e0a54b; --bad: #ef7b72; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line);
+           background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav button { background: none; border: 0; padding: 6px 12px; border-radius: 6px; color: var(--muted);
+               font: inherit; cursor: pointer; }
+  nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  #health { margin-left: auto; font-size: 13px; color: var(--muted); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+  section { display: none; } section.on { display: block; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+                            border-radius: 6px; padding: 7px 10px; }
+  input[type=search] { flex: 1 1 320px; }
+  select { max-width: 220px; }
+  textarea { width: 100%; font-family: var(--mono); font-size: 13px; }
+  button.primary { background: var(--accent); color: var(--panel); border: 0; border-radius: 6px; padding: 8px 14px;
+                   font: inherit; font-weight: 600; cursor: pointer; }
+  button.small { font: inherit; font-size: 13px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--line);
+                 background: var(--panel); color: var(--ink); cursor: pointer; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
+  .cite { font-weight: 600; color: var(--accent); cursor: pointer; }
+  .ctx { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+  .text { white-space: pre-wrap; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft);
+         color: var(--accent); margin-right: 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .diff div { white-space: pre-wrap; font-size: 14px; padding: 8px; border-radius: 6px; border: 1px solid var(--line); }
+  .old { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+  .new { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+  .scroll { overflow-x: auto; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink);
+           max-width: 820px; width: calc(100% - 32px); padding: 18px 20px; }
+  dialog::backdrop { background: rgb(0 0 0 / .35); }
+  .empty { color: var(--muted); padding: 20px 0; }
+  @media (max-width: 640px) { .diff { grid-template-columns: 1fr; } header { gap: 10px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>docai</h1>
+  <nav id="tabs">
+    <button data-tab="search" class="on">Search</button>
+    <button data-tab="docs">Documents</button>
+    <button data-tab="crawl">Crawl</button>
+    <button data-tab="changes">Changes</button>
+    <button data-tab="drafts">Drafting</button>
+    <button data-tab="listing">Listing check</button>
+  </nav>
+  <span id="health">…</span>
+</header>
+<main>
+  <section id="search" class="on">
+    <form id="sform" class="row">
+      <input type="search" id="q" placeholder="Ask in any language — e.g. Can airbags be sold to consumers?" autofocus>
+      <select id="ssource"><option value="">All sources</option></select>
+      <select id="slang"><option value="">Any language</option><option>en</option><option>lv</option></select>
+      <select id="smode"><option value="hybrid">Hybrid</option><option value="semantic">Meaning</option>
+        <option value="keyword">Exact words</option></select>
+      <input id="swithin" placeholder="Within part, e.g. Chapter III" size="18">
+      <button class="primary">Search</button>
+    </form>
+    <div id="sresults"></div>
+  </section>
+
+  <section id="docs"><div class="scroll"><table id="dtable"></table></div></section>
+  <section id="crawl"><div class="scroll"><table id="ctable"></table></div><h3>Problems</h3><div id="cproblems"></div></section>
+  <section id="changes">
+    <div class="row"><label>Status <select id="chstatus"><option value="new">New</option><option value="">All</option>
+      <option value="accepted">Accepted</option><option value="ignored">Ignored</option></select></label></div>
+    <div id="chlist"></div>
+  </section>
+  <section id="drafts">
+    <div class="row"><select id="tsel"></select></div>
+    <div id="tinfo"></div>
+    <label class="meta">Values (JSON, must match the template's variables)</label>
+    <textarea id="tvalues" rows="12"></textarea>
+    <div class="row" style="margin-top:8px"><input id="tcite" placeholder="Cited clause ids, comma-separated" size="34">
+      <button class="primary" id="trender">Render draft</button></div>
+    <div id="tout"></div>
+    <h3>Recent drafts</h3><div class="scroll"><table id="gtable"></table></div>
+  </section>
+  <section id="listing">
+    <form id="lform" class="row">
+      <input type="search" id="ltitle" placeholder="Listing title, e.g. Poduszka powietrzna kierowcy VW Passat B8" style="flex:1 1 360px">
+      <select id="lmarket"><option value="">Any marketplace</option><option>allegro</option><option>ebay</option>
+        <option>ovoko</option></select>
+      <button class="primary">Check</button>
+    </form>
+    <textarea id="ldesc" rows="3" placeholder="Description (optional)" style="margin-top:8px"></textarea>
+    <div id="lout"></div>
+  </section>
+</main>
+<dialog id="dlg"><div id="dlgbody"></div><div class="row" style="justify-content:flex-end;margin-top:12px">
+  <button class="small" onclick="dlg.close()">Close</button></div></dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = d => d ? new Date(d).toLocaleString() : "";
+function storedKey() { try { return localStorage.getItem("docai-key") || ""; } catch { return ""; } }
+async function api(path, opts = {}, retried = false) {
+  const headers = {"content-type": "application/json"};
+  if (storedKey()) headers["X-API-Key"] = storedKey();
+  const r = await fetch(path, {headers, ...opts});
+  if (r.status === 401 && !retried) {               // server has DOCAI_API_KEY set: ask once, remember per browser
+    const k = prompt("API key for this docai server:");
+    if (k) { try { localStorage.setItem("docai-key", k); } catch {} return api(path, opts, true); }
+  }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+}
+function table(el, rows, cols) {
+  if (!rows.length) { el.innerHTML = `<tr><td class="empty">Nothing here yet.</td></tr>`; return; }
+  el.innerHTML = `<tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>` +
+    rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("");
+}
+
+// tabs
+const loaders = {};
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  loaders[b.dataset.tab]?.();
+});
+
+// health + sources
+api("/health").then(h => $("#health").innerHTML =
+  `database <span class="ok">●</span> · embeddings <span class="${h.embeddings === "ok" ? "ok" : "warn"}">●</span>`)
+  .catch(() => $("#health").innerHTML = `<span class="bad">API unreachable</span>`);
+let documents = [];
+api("/documents", {method: "POST", body: "{}"}).then(d => {
+  documents = d;
+  [...new Set(d.map(x => x.source_id))].forEach(s => $("#ssource").insertAdjacentHTML("beforeend",
+    `<option value="${esc(s)}">${esc(d.find(x => x.source_id === s).short_title || s)}</option>`));
+});
+
+// search
+$("#sform").onsubmit = async e => {
+  e.preventDefault();
+  const q = $("#q").value.trim(); if (!q) return;
+  const scope = {};
+  if ($("#ssource").value) scope.source_ids = [$("#ssource").value];
+  if ($("#slang").value) scope.language = [$("#slang").value];
+  if ($("#swithin").value.trim()) scope.within = [{source_id: $("#ssource").value || null, path: $("#swithin").value.trim()}];
+  $("#sresults").innerHTML = `<p class="meta">Searching…</p>`;
+  try {
+    const r = await api("/search", {method: "POST", body: JSON.stringify({query: q, scope, mode: $("#smode").value, limit: 10})});
+    $("#sresults").innerHTML = (r.notes || []).map(n => `<p class="warn">${esc(n)}</p>`).join("") +
+      (r.results.length ? r.results.map(x => `<div class="card">
+        <div><span class="cite" data-id="${x.clause_id}">${esc(x.citation)}</span> <span class="tag">${esc(x.language)}</span></div>
+        ${x.context ? `<div class="ctx">${esc(x.context)}</div>` : ""}
+        <div class="text">${esc(x.text)}</div></div>`).join("") : `<p class="empty">No results.</p>`) +
+      `<p class="meta">${r.count} results · ${r.ms} ms</p>`;
+  } catch (err) { $("#sresults").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+};
+document.addEventListener("click", async e => {
+  const c = e.target.closest(".cite"); if (!c) return;
+  const x = await api(`/clauses/${c.dataset.id}/context`);
+  const anc = x.ancestors.map(a => esc([a.label, a.heading].filter(Boolean).join(" "))).join(" › ");
+  $("#dlgbody").innerHTML = `<p class="ctx">${anc}</p><h3>${esc(x.clause.path)}${x.clause.page_start ? ` · p. ${x.clause.page_start}` : ""}</h3>
+    <div class="text">${esc(x.clause.full_text)}</div>
+    ${x.definitions_used.length ? `<h4>Defined terms used</h4>` + x.definitions_used.map(d =>
+      `<p><b>${esc(d.term)}</b> (${esc(d.path)}): ${esc(d.text)}</p>`).join("") : ""}
+    <p class="meta">clause id ${x.clause.id} — use it in "Cited clause ids" when drafting.</p>`;
+  dlg.showModal();
+});
+
+// documents
+loaders.docs = async () => {
+  const d = await api("/documents", {method: "POST", body: "{}"});
+  table($("#dtable"), d, [
+    ["Source", r => `<b>${esc(r.short_title || r.source_id)}</b><div class="meta">${esc(r.source_id)}</div>`],
+    ["Title", r => esc(r.title).slice(0, 140)],
+    ["Lang", r => esc(r.language)], ["Type", r => esc(r.doc_type)],
+    ["Clauses", r => `${r.clauses}<div class="meta">${r.embedded} embedded</div>`],
+    ["Pages", r => r.page_count || "–"],
+    ["Valid from", r => esc(r.valid_from || "—")],
+    ["Tags", r => (r.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join("")]]);
+};
+
+// crawl
+loaders.crawl = async () => {
+  const s = await api("/crawl/status");
+  table($("#ctable"), s.sources, [
+    ["Source", r => `<b>${esc(r.source)}</b><div class="meta">${esc(r.site)} · ${esc(r.mode)}</div>`],
+    ["Schedule", r => esc(r.schedule || "manual")],
+    ["Last run", r => r.last_run ? `${fmt(r.last_run)}<div class="${r.last_run_status === "ok" ? "ok" : "warn"}">${esc(r.last_run_status)}</div>` : "—"],
+    ["URLs", r => r.urls], ["Due", r => r.due],
+    ["Problems", r => r.problems ? `<span class="bad">${r.problems}</span>` : "0"],
+    ["New changes", r => r.new_changes ? `<span class="warn">${r.new_changes}</span>` : "0"],
+    ["Next fetch", r => fmt(r.next_fetch)]]);
+  $("#cproblems").innerHTML = s.problems.length ? s.problems.map(p => `<div class="card"><b>${esc(p.source_id)}</b>
+    <span class="bad">${esc(p.status)}</span> ${esc(p.http_status || "")}<div class="meta">${esc(p.url)}</div>
+    <div>${esc(p.last_error || "")}</div></div>`).join("") : `<p class="empty">No failed or blocked URLs.</p>`;
+};
+
+// changes
+loaders.changes = async () => {
+  const st = $("#chstatus").value;
+  const rows = await api(`/changes${st ? `?review_status=${st}` : "?review_status="}`);
+  $("#chlist").innerHTML = rows.length ? rows.map(c => `<div class="card">
+    <b>${esc(c.source_id)}</b> <span class="tag">${esc(c.language)}</span> <span class="meta">${fmt(c.detected_at)} · ${esc(c.review_status)}</span>
+    <div class="meta">${c.changed} changed · ${c.added} added · ${c.removed} removed</div>
+    <div class="row" style="margin-top:6px"><button class="small" data-diff="${c.id}">Show diff</button>
+      <button class="small" data-mark="${c.id}" data-st="accepted">Accept</button>
+      <button class="small" data-mark="${c.id}" data-st="ignored">Ignore</button></div>
+    <div id="diff${c.id}"></div></div>`).join("") : `<p class="empty">No changes to review.</p>`;
+};
+$("#chstatus").onchange = loaders.changes;
+$("#chlist").addEventListener("click", async e => {
+  const d = e.target.dataset;
+  if (d.diff) {
+    const x = await api(`/changes/${d.diff}`);
+    $(`#diff${d.diff}`).innerHTML = x.items.map(i => `<h4>${esc(i.kind)} · ${esc(i.path)}</h4>
+      <div class="diff"><div class="old">${esc(i.old || "—")}</div><div class="new">${esc(i.new || "—")}</div></div>`).join("");
+  }
+  if (d.mark) { await api(`/changes/${d.mark}/${d.st}`, {method: "POST"}); loaders.changes(); }
+});
+
+// listing check
+$("#lform").onsubmit = async e => {
+  e.preventDefault();
+  const title = $("#ltitle").value.trim(); if (!title) return;
+  try {
+    const r = await api("/listings/check", {method: "POST", body: JSON.stringify(
+      {title, description: $("#ldesc").value, marketplace: $("#lmarket").value || null})});
+    const cls = r.verdict === "ban" ? "bad" : r.verdict === "no_rule_matched" ? "" : "warn";
+    $("#lout").innerHTML = `<div class="card"><h3 class="${cls}">Verdict: ${esc(r.verdict.replaceAll("_", " "))}</h3>
+      ${r.note ? `<p class="meta">${esc(r.note)}</p>` : ""}
+      ${r.rules.map(x => `<p><b>${esc(x.name)}</b> (${esc(x.verdict)}) — matched: ${x.matched_terms.map(esc).join(", ")}<br>
+        <span class="meta">${esc(x.note || "")}</span>${x.legal_basis.map(b => `<br><span class="cite" data-id="${b.clause_id}">${esc(b.citation)}</span>`).join("")}</p>`).join("")}
+      <h4>Related clauses</h4>${r.related_clauses.map(c => `<p><span class="cite" data-id="${c.clause_id}">${esc(c.citation)}</span><br>
+        <span class="meta">${esc(c.text.slice(0, 240))}…</span></p>`).join("")}</div>`;
+  } catch (err) { $("#lout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+};
+
+// drafting
+let templates = [];
+loaders.drafts = async () => {
+  templates = await api("/templates");
+  $("#tsel").innerHTML = templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (v${t.version})</option>`).join("");
+  if (templates.length) await showTemplate();
+  const g = await api("/generated");
+  table($("#gtable"), g, [["#", r => r.id], ["Template", r => esc(r.template_id) + ` v${r.template_version}`],
+    ["Status", r => `<span class="${r.status === "needs_review" ? "warn" : ""}">${esc(r.status)}</span>`],
+    ["Created", r => `${fmt(r.created_at)}<div class="meta">${esc(r.created_by)}</div>`],
+    ["Files", r => [r.docx_ref && `<a href="/files/${esc(r.docx_ref)}">DOCX</a>`, r.pdf_ref && `<a href="/files/${esc(r.pdf_ref)}">PDF</a>`].filter(Boolean).join(" · ")]]);
+};
+async function showTemplate() {
+  const t = await api(`/templates/${encodeURIComponent($("#tsel").value)}`);
+  $("#tinfo").innerHTML = `<div class="card"><div class="text">${esc(t.instructions || "")}</div>
+    <h4>Legal basis (current text)</h4>${t.legal_basis.map(l => `<p><b>${esc(l.citation)}</b><br>${esc(l.text).slice(0, 400)}…</p>`).join("")}</div>`;
+  const skeleton = {};
+  for (const [k, v] of Object.entries(t.variables_schema.properties || {}))
+    skeleton[k] = v.type === "array" ? [Object.fromEntries(Object.keys(v.items?.properties || {}).map(p => [p, ""]))] : "";
+  if (!$("#tvalues").value.trim()) $("#tvalues").value = JSON.stringify(skeleton, null, 2);
+}
+$("#tsel").onchange = () => { $("#tvalues").value = ""; showTemplate(); };
+$("#trender").onclick = async () => {
+  try {
+    const values = JSON.parse($("#tvalues").value);
+    const cited = $("#tcite").value.split(",").map(s => parseInt(s, 10)).filter(n => !isNaN(n));
+    const r = await api(`/templates/${encodeURIComponent($("#tsel").value)}/render`,
+                        {method: "POST", body: JSON.stringify({values, cited_clause_ids: cited})});
+    $("#tout").innerHTML = `<div class="card ok">Draft #${r.id} created —
+      <a href="${esc(r.docx)}">DOCX</a>${r.pdf ? ` · <a href="${esc(r.pdf)}">PDF</a>` : ""}
+      <div class="meta">Cites: ${r.cited.map(esc).join("; ")}</div></div>`;
+    loaders.drafts();
+  } catch (err) { $("#tout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+};
+</script>
+</body>
+</html>

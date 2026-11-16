@@ -1,0 +1,110 @@
+# docai ingestion manifest. `docai ingest` fetches each enabled source; unchanged ones are skipped.
+#
+# id:         stable id used everywhere (search scope, citations, crawl state)
+# site:       reader: eurlex (likumilv, etar, riigiteataja, allegro, ebay ... to come)
+# mode:       fetch (known URLs) | crawl (discover links; later) | manual (upload files)
+# schedule:   hourly | daily | weekly | monthly | 12h | 3d   (used by the scheduler, step 5)
+# languages:  language versions to store (EUR-Lex: en, lv, lt, et, pl ...)
+# parts:      optional: art:1-50, chapter:III, annex:I-III, recitals  (omit = whole act)
+# tags:       free labels for scoping search (role:*, topic:*, ...)
+
+sources:
+  - id: eu-ai-act
+    site: eurlex
+    celex: 32024R1689
+    title: AI Act
+    languages: [en, lv]
+    schedule: weekly
+    valid_from: 2024-08-01
+    tags: [role:ai, topic:ai]
+
+  - id: eu-dsa
+    site: eurlex
+    celex: 32022R2065
+    title: Digital Services Act
+    languages: [en, lv]
+    schedule: weekly
+    valid_from: 2022-11-16
+    tags: [role:operator, topic:marketplace]
+
+  # ── Latvian law (likumi.lv, current consolidated text; LV only) ──
+  - id: lv-ptal
+    site: likumilv
+    likumi_id: 23309
+    title: PTAL
+    schedule: weekly
+    tags: [role:operator, role:seller, topic:consumer]
+
+  - id: lv-elv-law
+    site: likumilv
+    likumi_id: 84411
+    title: Nolietotu transportlīdzekļu apsaimniekošanas likums
+    schedule: weekly
+    tags: [topic:vehicle, topic:waste]
+
+  - id: lv-mk-dismantlers
+    site: likumilv
+    likumi_id: 226333
+    title: MK noteikumi Nr. 135 (apstrādes uzņēmumi)
+    schedule: weekly
+    tags: [topic:vehicle, topic:waste]
+
+  - id: lv-pyrotechnics
+    site: likumilv
+    likumi_id: 219419
+    title: Pirotehnisko izstrādājumu aprites likums
+    schedule: weekly
+    tags: [topic:vehicle, topic:banned-goods]
+
+  # ── Marketplace terms (sites block automated access → mode: manual; save the page and `docai upload`) ──
+  - id: allegro-regulamin
+    site: webdoc
+    mode: manual
+    title: Allegro Regulamin
+    url: https://allegro.pl/regulamin
+    language: pl
+    jurisdiction: platform:allegro
+    doc_type: terms
+    tags: [role:seller, marketplace:allegro]
+
+  - id: allegro-zalacznik-1
+    site: webdoc
+    mode: manual
+    title: Allegro Załącznik 1 (towary zabronione)
+    url: https://allegro.pl/regulamin/pl/zalacznik-nr-1-towary-zabronione
+    language: pl
+    jurisdiction: platform:allegro
+    doc_type: policy
+    tags: [role:seller, marketplace:allegro, topic:banned-goods]
+
+  - id: ebay-vehicle-parts-policy
+    site: webdoc
+    mode: manual
+    title: eBay motor vehicle parts policy
+    url: https://www.ebay.com/help/policies/prohibited-restricted-items/motor-vehicle-parts-accessories-policy?id=4293
+    language: en
+    jurisdiction: platform:ebay
+    doc_type: policy
+    tags: [role:seller, marketplace:ebay, topic:banned-goods]
+
+  - id: ovoko-terms
+    site: webdoc
+    mode: manual
+    title: Ovoko Terms of Service
+    language: en
+    jurisdiction: platform:ovoko
+    doc_type: terms
+    tags: [role:seller, marketplace:ovoko, competitor]
+
+  # ── Estonia / Lithuania (to add once act ids are confirmed) ──
+  # Riigi Teataja: English translation XML by translation id (id changes with each new translated version):
+  # - id: ee-explosives-act
+  #   site: riigiteataja
+  #   translation_id: "<current translation id>"
+  #   title: Explosives Act (EE)
+  #   schedule: monthly
+  #   tags: [topic:vehicle, topic:banned-goods]
+  # …or save the act's XML from riigiteataja.ee and upload it: mode: manual, then `docai upload ee-… act.xml`.
+  #
+  # e-TAR (Lithuania) blocks automated access (Cloudflare challenge): mode: manual with site: webdoc,
+  # save the act as PDF/HTML from e-tar.lt and `docai upload lt-… file.pdf --lang lt`.

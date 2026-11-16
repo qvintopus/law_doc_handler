@@ -1,0 +1,252 @@
+"""docai command line."""
+import json
+import logging
+from pathlib import Path
+from typing import Optional
+
+import typer
+
+from .config import settings
+
+app = typer.Typer(no_args_is_help=True, help="AI-oriented legal document database")
+crawl_app = typer.Typer(no_args_is_help=True, help="Crawl state and status")
+app.add_typer(crawl_app, name="crawl")
+tpl_app = typer.Typer(no_args_is_help=True, help="Document templates")
+app.add_typer(tpl_app, name="templates")
+
+
+@tpl_app.command("sync")
+def templates_sync():
+    """Load templates/<id>/ into the database (new version when changed)."""
+    from .templates import sync
+    _print(sync())
+
+
+@tpl_app.command("list")
+def templates_list():
+    from .templates import list_templates
+    _table(list_templates(), ["id", "version", "name", "language"])
+
+
+@tpl_app.command("render")
+def templates_render(template_id: str, values_file: Path, cite: list[int] = typer.Option(None, "--cite"),
+                     no_pdf: bool = False):
+    """Render a draft from a JSON file of values (cited clause ids via --cite)."""
+    from .templates import render
+    _print(render(template_id, json.loads(values_file.read_text()), cite or [], created_by="cli", pdf=not no_pdf))
+
+
+def _setup_logging():
+    logging.basicConfig(level=settings().log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def _print(obj):
+    typer.echo(json.dumps(obj, default=str, ensure_ascii=False, indent=2))
+
+
+def _table(rows: list[dict], cols: list[str]):
+    if not rows:
+        typer.echo("(none)")
+        return
+    widths = {c: max(len(c), *(len(str(r.get(c, "") if r.get(c) is not None else "")) for r in rows)) for c in cols}
+    widths = {c: min(w, 60) for c, w in widths.items()}
+    typer.echo("  ".join(c.ljust(widths[c]) for c in cols))
+    for r in rows:
+        typer.echo("  ".join(str(r.get(c) if r.get(c) is not None else "")[:60].ljust(widths[c]) for c in cols))
+
+
+@app.callback()
+def main():
+    _setup_logging()
+
+
+@app.command()
+def migrate():
+    """Apply database migrations."""
+    from .db import migrate as m
+    from .worker import apply_schema
+    applied = m()
+    typer.echo(f"applied: {', '.join(applied) if applied else 'nothing (up to date)'}")
+    if apply_schema():
+        typer.echo("job queue schema created")
+
+
+@app.command()
+def ingest(manifest: Path = typer.Argument(None, help="sources.yaml (default: DOCAI_MANIFEST)"),
+           only: list[str] = typer.Option(None, "--only", help="source id(s) to run"),
+           force: bool = typer.Option(False, help="fetch even if not due (still uses 304 / hash checks)"),
+           reparse: bool = typer.Option(False, help="re-parse stored snapshots even if unchanged"),
+           no_embed: bool = typer.Option(False, help="skip embedding (run `docai embed` later)"),
+           rebuild: bool = typer.Option(False, help="re-parse stored snapshots in place after a parser change "
+                                                     "(no new version, no change record)")):
+    """Fetch, parse and store the sources in the manifest. Unchanged sources are skipped."""
+    from .ingest import ingest_entry, load_manifest
+    entries = [e for e in load_manifest(manifest) if e.get("enabled", True) and (not only or e["id"] in only)]
+    if only and len(entries) != len(only):
+        raise typer.BadParameter(f"unknown or disabled ids in --only: {set(only) - {e['id'] for e in entries}}")
+    for e in entries:
+        r = ingest_entry(e, force=force, reparse=reparse, do_embed=not no_embed, rebuild=rebuild)
+        _print(r)
+
+
+@app.command()
+def upload(source_id: str, file: Path, language: Optional[str] = typer.Option(None, "--lang"),
+           url: Optional[str] = typer.Option(None, help="original URL the file was saved from (for citations)"),
+           no_embed: bool = False):
+    """Ingest a saved page or file for a source (mode: manual), e.g. a marketplace's terms saved as HTML/PDF."""
+    from .ingest import load_manifest, upload as up
+    entry = next((e for e in load_manifest() if e["id"] == source_id), None)
+    if entry is None:
+        raise typer.BadParameter(f"unknown source id {source_id} (add it to sources.yaml first)")
+    _print(up(entry, file, language, url, do_embed=not no_embed))
+
+
+@app.command()
+def embed():
+    """Embed all current clauses that have no vector yet."""
+    from .ingest import embed_pending
+    _print(embed_pending())
+
+
+@app.command()
+def search(query: str, source: list[str] = typer.Option(None, "--source"),
+           within: Optional[str] = typer.Option(None, help="SOURCE:PATH, e.g. eu-ai-act:'Chapter III'"),
+           exclude_source: list[str] = typer.Option(None, "--exclude-source"),
+           language: list[str] = typer.Option(None, "--lang"),
+           mode: str = "hybrid", limit: int = 5, as_of: Optional[str] = None):
+    """Search clauses from the terminal."""
+    from .search import Scope, Within
+    from .tools import search as s
+    w = []
+    if within:
+        src, _, path = within.partition(":")
+        w = [Within(source_id=src or None, path=path or None)]
+    scope = Scope(source_ids=source or [], within=w, exclude_source_ids=exclude_source or [],
+                  language=language or [], as_of=as_of)
+    r = s(query, scope, mode=mode, limit=limit, client="cli")
+    for n in r["notes"]:
+        typer.secho(n, fg="yellow")
+    for i, x in enumerate(r["results"], 1):
+        typer.secho(f"{i}. {x['citation']}  [{x['language']}]  score={x['score']}", bold=True)
+        if x["context"]:
+            typer.echo(f"   {x['context']}")
+        typer.echo("   " + x["text"][:300].replace("\n", " ") + "\n")
+    typer.echo(f"{r['count']} results in {r['ms']} ms")
+
+
+@crawl_app.command("status")
+def crawl_status():
+    """Per source: last run, URLs, due, problems, unreviewed changes."""
+    from .crawl.state import status_by_source
+    _table(status_by_source(), ["source", "site", "schedule", "last_run", "last_run_status", "urls", "due",
+                                "problems", "new_changes", "next_fetch"])
+
+
+@crawl_app.command("failed")
+def crawl_failed(source: Optional[str] = None):
+    """URLs that failed, are blocked or gone."""
+    from .crawl.state import problem_urls
+    _table(problem_urls(source), ["id", "source_id", "status", "http_status", "fail_count", "last_error", "url"])
+
+
+@crawl_app.command("due")
+def crawl_due(source: Optional[str] = None):
+    """URLs due for fetching."""
+    from .crawl.state import due_urls
+    _table(due_urls(source), ["id", "source_id", "status", "next_fetch_at", "interval_seconds", "url"])
+
+
+@crawl_app.command("runs")
+def crawl_runs(source: Optional[str] = None, limit: int = 10):
+    """Recent runs with their stats."""
+    from .crawl.state import runs
+    rows = runs(source, limit)
+    for r in rows:
+        st = r["stats"] or {}
+        r["summary"] = " ".join(f"{k}={v}" for k, v in st.items() if v and k != "errors")
+    _table(rows, ["id", "source_id", "trigger", "status", "started_at", "summary"])
+
+
+@app.command()
+def changes(review: bool = typer.Option(True, help="only unreviewed"), source: Optional[str] = None):
+    """Detected changes between document versions."""
+    from .tools import list_changes
+    _table(list_changes("new" if review else None, source),
+           ["id", "source_id", "language", "detected_at", "review_status", "added", "changed", "removed"])
+
+
+@app.command("check-listing")
+def check_listing(title: str, description: str = "", marketplace: Optional[str] = None):
+    """Check a part listing against banned/restricted rules and related clauses."""
+    from .listing import check
+    r = check(title, description, marketplace)
+    typer.secho(f"verdict: {r['verdict']}", bold=True, fg="red" if r["verdict"] == "ban" else None)
+    for x in r["rules"]:
+        typer.echo(f"  rule {x['rule']} ({x['verdict']}): matched {', '.join(x['matched_terms'])}")
+        for b in x["legal_basis"]:
+            typer.echo(f"    basis: {b['citation']}")
+    typer.echo("  related clauses:")
+    for c in r["related_clauses"]:
+        typer.echo(f"    {c['citation']}")
+
+
+@app.command("eval")
+def eval_cmd(mode: list[str] = typer.Option(["keyword", "semantic", "hybrid"], "--mode"),
+             show_misses: bool = typer.Option(True)):
+    """Golden-set retrieval quality (recall@5/@10, MRR) per search mode."""
+    from .evaluate import run
+    for m in mode:
+        r = run(m)
+        typer.secho(f"{m:9s} questions={r['questions']} recall@5={r['recall@5']} recall@10={r['recall@10']} "
+                    f"mrr={r['mrr']}", bold=True)
+        if show_misses:
+            for x in r["misses"]:
+                typer.echo(f"   miss: {x['q']}  expected {x['expect']}  got {x['top']}")
+
+
+@app.command()
+def worker(concurrency: int = 2):
+    """Run the scheduler + job worker (checks for due sources every 10 minutes)."""
+    from .worker import run
+    run(concurrency)
+
+
+@app.command()
+def schedule(run_now: bool = typer.Option(False, "--run", help="queue every due source now")):
+    """Show which sources are due (and optionally queue them for the worker)."""
+    from .worker import due_sources, enqueue, sync_manifest
+    sync_manifest()
+    due = due_sources()
+    typer.echo(f"due: {', '.join(due) if due else '(none)'}")
+    if run_now:
+        for s in due:
+            typer.echo(f"  {s}: {'queued' if enqueue(s, 'manual') else 'already queued'}")
+
+
+@app.command()
+def notices(limit: int = 20):
+    """Recent change/failure notices."""
+    from .db import conn
+    with conn() as c:
+        rows = c.execute("SELECT id, at, kind, source_id, subject, channels, errors FROM ops.notifications "
+                         "ORDER BY at DESC LIMIT %s", (limit,)).fetchall()
+    _table(rows, ["id", "at", "kind", "source_id", "subject", "channels", "errors"])
+
+
+@app.command()
+def serve(host: str = "127.0.0.1", port: int = 8000):
+    """Run the REST API."""
+    import uvicorn
+    uvicorn.run("docai.api:app", host=host, port=port)
+
+
+@app.command()
+def mcp(host: str = "127.0.0.1", port: int = 8001, transport: str = typer.Option("streamable-http", help="or stdio")):
+    """Run the MCP server for Claude Code."""
+    from .mcp_server import run
+    run(host, port, transport)
+
+
+if __name__ == "__main__":
+    app()

@@ -1,0 +1,51 @@
+# Moving docai to the cloud (v2)
+
+The same images run in the cloud; what changes is where Postgres, files and the embedding model live,
+and that the API must be protected. Nothing below is needed for local use.
+
+## 1. Minimum for a single server (simplest)
+
+One VM in an EU region (8 vCPU / 16 GB is enough for the current data; a small GPU makes embedding ~20× faster):
+
+```bash
+git clone … && cd law_doc_handler
+cp .env.example .env
+echo "DOCAI_API_KEY=$(openssl rand -hex 24)" >> .env      # REST + MCP now require it
+docker compose up -d
+docker compose run --rm docai docai migrate
+docker compose run --rm docai docai ingest
+docker compose run --rm docai docai templates sync
+```
+
+Put a TLS reverse proxy (Caddy / Traefik / nginx) in front of ports 8000 (REST + UI) and 8001 (MCP);
+compose binds them to 127.0.0.1 only. Claude Code then connects with:
+
+```json
+{"mcpServers": {"docai": {"type": "http", "url": "https://docai.example.eu/mcp",
+                          "headers": {"Authorization": "Bearer <DOCAI_API_KEY>"}}}}
+```
+
+Backups: `pg_dump` of the `docai` database + the `data/files` folder (content-addressed, so rsync is cheap).
+
+## 2. Managed services (when one server is not enough)
+
+| Piece | Local | Cloud option | What to change |
+|---|---|---|---|
+| Postgres + pgvector | `pgvector/pgvector:pg17` | Managed Postgres 16/17 with the `vector` and `pg_trgm` extensions (most EU providers offer both) | `DOCAI_DATABASE_URL`; run `docai migrate` once |
+| Job queue | Procrastinate tables in the same DB | unchanged | – |
+| File store | `./data/files` volume | S3-compatible bucket (EU) | `files.py` is the only module touching files (`put`, `get`, `path`); add an S3 branch there |
+| Embeddings | TEI CPU container | TEI GPU image, or a hosted embedding endpoint with the same `/embed` API | `DOCAI_EMBED_URL` (keep the same model: vectors from different models must not be mixed) |
+| PDF conversion | Gotenberg container | unchanged (stateless) | `DOCAI_GOTENBERG_URL` |
+| API / MCP / worker | 3 containers | any container service; scale `docai`/`mcp` horizontally, `worker` to 2+ (jobs use locks) | – |
+
+## 3. Before client documents go in
+
+Client documents (planned "later") need more than an API key:
+- users and per-client access (Postgres row-level security on `source.documents` by tenant, or a schema per client);
+- encryption at rest for the bucket and database (provider setting) and an audit trail (`ops.query_log` exists);
+- a data-processing agreement with the hosting provider (GDPR Art. 28), EU region only.
+
+## 4. Scaling triggers (from the design)
+
+Move vectors to a dedicated engine (e.g. Qdrant) only past several million clauses or when filtered vector
+queries get slow; the tool layer (`search.py`) is the only place that would change.
