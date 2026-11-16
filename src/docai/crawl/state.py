@@ -233,7 +233,10 @@ def status_by_source() -> list[dict]:
                       count(u.id) FILTER (WHERE u.next_fetch_at <= now() AND u.status NOT IN ('gone','blocked','failed')) AS due,
                       count(u.id) FILTER (WHERE u.status IN ('failed','blocked','gone')) AS problems,
                       (SELECT count(*) FROM crawl.changes ch WHERE ch.source_id=s.id AND ch.review_status='new') AS new_changes,
-                      min(u.next_fetch_at) AS next_fetch
+                      min(u.next_fetch_at) AS next_fetch,
+                      (SELECT count(*) FROM source.documents d WHERE d.source_id=s.id AND d.valid_to IS NULL) AS documents,
+                      (SELECT max(d.created_at) FROM source.documents d WHERE d.source_id=s.id AND d.valid_to IS NULL)
+                        AS last_loaded
                FROM crawl.sources s LEFT JOIN crawl.urls u ON u.source_id=s.id
                GROUP BY s.id ORDER BY s.id"""
         ).fetchall()

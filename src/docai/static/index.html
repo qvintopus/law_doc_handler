@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>docai</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f5d8a'/%3E%3Cpath d='M10 8h9l4 4v12H10z' fill='none' stroke='white' stroke-width='2'/%3E%3Cpath d='M13 16h7M13 20h5' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
@@ -38,6 +39,8 @@
   input[type=search] { flex: 1 1 320px; }
   select { max-width: 220px; }
   textarea { width: 100%; font-family: var(--mono); font-size: 13px; }
+  #ldesc { font-family: inherit; font-size: 15px; }
+  .lhelp { margin: 10px 0 6px; max-width: 70ch; } .lex { gap: 6px; align-items: center; }
   button.primary { background: var(--accent); color: var(--panel); border: 0; border-radius: 6px; padding: 8px 14px;
                    font: inherit; font-weight: 600; cursor: pointer; }
   .small, button.small { font: inherit; font-size: 13px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--line);
@@ -408,7 +411,16 @@
         <option>ovoko</option></select>
       <button class="primary">Check</button>
     </form>
-    <textarea id="ldesc" rows="3" placeholder="Description (optional)" style="margin-top:8px"></textarea>
+    <textarea id="ldesc" rows="3" placeholder="Description (optional): text the seller wrote, e.g. part numbers, condition" style="margin-top:8px"></textarea>
+    <p class="meta lhelp">Paste a listing title (any language) to see whether the part may be sold to consumers,
+      with the rule and the law clause it rests on. Rules cover known bans (e.g. airbags, belt pretensioners);
+      for anything else, read the related clauses. Not legal advice.</p>
+    <div class="row lex"><span class="meta">Try:</span>
+      <button type="button" class="small" data-lt="Poduszka powietrzna kierowcy VW Passat B8">Airbag (PL)</button>
+      <button type="button" class="small" data-lt="Drošības jostas nospriegotājs Audi A4 B8">Belt pretensioner (LV)</button>
+      <button type="button" class="small" data-lt="Driver airbag BMW E90 steering wheel">Airbag (EN)</button>
+      <button type="button" class="small" data-lt="Front brake discs and pads Toyota Corolla 2016">Brake discs (allowed)</button>
+    </div>
     <div id="lout"></div>
   </section>
 </main>
@@ -530,10 +542,11 @@ window.addEventListener("hashchange", route);
 const docHref = (docId, clauseId, q) => `#doc/${docId}` + (clauseId ? `/c/${clauseId}` : "") + (q ? `?q=${encodeURIComponent(q)}` : "");
 
 // health
-api("/health").then(h => $("#health").innerHTML =
+const checkHealth = () => api("/health").then(h => $("#health").innerHTML =
   h.embeddings === "ok" ? `database <span class="ok">●</span> · embeddings <span class="ok">●</span>`
     : `database <span class="ok">●</span> · <span class="warn" title="The embedding service is not reachable, so search matches words only and finds nothing by meaning. On the server: docker compose ps embeddings; docker compose logs embeddings">meaning search offline ●</span>`)
   .catch(() => $("#health").innerHTML = `<span class="bad">API unreachable</span>`);
+checkHealth(); setInterval(() => document.hidden || checkHealth(), 60000);
 
 // ── search: state, filters, explanations ──
 const LEVEL = {article: "Article", paragraph: "Paragraph", point: "Point", recital: "Recital", annex: "Annex",
@@ -885,6 +898,8 @@ function renderResults() {
   let body;
   if (!results.length) body = `<div class="empty"><p><b>No results.</b></p><p class="meta">${refine
       ? "Nothing in these results fits the refinement. Loosen it or clear it."
+      : notes.length ? "Meaning search is offline (see the notice above), so only clauses containing your words can be \
+found. Try the key word alone, e.g. airbag, or its other language form."
       : "Try fewer words, remove quotes or operators, or reset the filters."}</p>${refine
       ? `<button type="button" class="small" id="refclear">Clear the refinement</button>` : ""}</div>`;
   else if (S.view !== "group") body = `<div class="doc-group">${results.map((x, i) => hitHtml(x, i, re, true)).join("")}</div>`;
@@ -1157,12 +1172,15 @@ loaders.crawl = async () => {
   const s = await api("/crawl/status");
   table($("#ctable"), s.sources, [
     ["Source", r => `<b>${esc(r.source)}</b><div class="meta">${esc(r.site)} · ${esc(r.mode)}</div>`],
-    ["Schedule", r => esc(r.schedule || "manual")],
-    ["Last run", r => r.last_run ? `${fmt(r.last_run)}<div class="${r.last_run_status === "ok" ? "ok" : "warn"}">${esc(r.last_run_status)}</div>` : "—"],
+    ["Schedule", r => r.mode === "manual" ? `manual upload` : esc(r.schedule || "manual")],
+    ["Last run", r => r.mode === "manual"
+      ? (r.documents ? `${fmt(r.last_loaded)}<div class="ok">uploaded · ${r.documents} doc${r.documents === 1 ? "" : "s"}</div>`
+        : `<span class="warn" title="This site blocks automated access, so it is not fetched. Save the page or PDF and run: docai upload ${esc(r.source)} FILE --lang xx --url ORIGINAL_URL">awaiting upload</span>`)
+      : r.last_run ? `${fmt(r.last_run)}<div class="${r.last_run_status === "ok" ? "ok" : "warn"}">${esc(r.last_run_status)}</div>` : "—"],
     ["URLs", r => r.urls], ["Due", r => r.due],
     ["Problems", r => r.problems ? `<span class="bad">${r.problems}</span>` : "0"],
     ["New changes", r => r.new_changes ? `<span class="warn">${r.new_changes}</span>` : "0"],
-    ["Next fetch", r => fmt(r.next_fetch)]]);
+    ["Next fetch", r => r.mode === "manual" ? `<span class="meta">not fetched</span>` : fmt(r.next_fetch)]]);
   $("#cproblems").innerHTML = s.problems.length ? s.problems.map(p => `<div class="card"><b>${esc(p.source_id)}</b>
     <span class="bad">${esc(p.status)}</span> ${esc(p.http_status || "")}
     <div class="meta">${/^https?:/.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : esc(p.url)}</div>
@@ -1203,6 +1221,10 @@ $("#chlist").addEventListener("click", async e => {
 });
 
 // ── listing check ──
+$("#listing").addEventListener("click", e => {
+  const t = e.target.closest("[data-lt]"); if (!t) return;
+  $("#ltitle").value = t.dataset.lt; $("#ldesc").value = ""; $("#lform").requestSubmit();
+});
 $("#lform").onsubmit = async e => {
   e.preventDefault();
   const title = $("#ltitle").value.trim(); if (!title) return;
@@ -1214,7 +1236,8 @@ $("#lform").onsubmit = async e => {
       ${r.note ? `<p class="meta">${esc(r.note)}</p>` : ""}
       ${r.rules.map(x => `<p><b>${esc(x.name)}</b> (${esc(x.verdict)}) — matched: ${x.matched_terms.map(esc).join(", ")}<br>
         <span class="meta">${esc(x.note || "")}</span>${x.legal_basis.map(b => `<br><span class="cite" data-id="${b.clause_id}" title="Open in document">${esc(b.citation)}</span>`).join("")}</p>`).join("")}
-      <h4>Related clauses</h4>${r.related_clauses.map(c => `<p><span class="cite" data-id="${c.clause_id}" title="Open in document">${esc(c.citation)}</span><br>
+      <h4>Related clauses</h4>${r.related_clauses.length ? "" : `<p class="meta">None found${$("#health").textContent.includes("offline")
+        ? " (meaning search is offline)" : ""}.</p>`}${r.related_clauses.map(c => `<p><span class="cite" data-id="${c.clause_id}" title="Open in document">${esc(c.citation)}</span><br>
         <span class="meta">${esc(c.text.slice(0, 240))}…</span></p>`).join("")}</div>`;
   } catch (err) { $("#lout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
 };
