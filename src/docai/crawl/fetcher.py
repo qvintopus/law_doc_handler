@@ -72,10 +72,10 @@ class Fetcher:
 
     # ── fetch ──
     def get(self, url: str, etag: str | None = None, last_modified: str | None = None,
-            respect_robots: bool = True) -> Response:
+            respect_robots: bool = True, extra_headers: dict | None = None) -> Response:
         if respect_robots and not self.allowed(url):
             return Response("blocked", error="disallowed by robots.txt")
-        headers = {}
+        headers = dict(extra_headers or {})
         if etag:
             headers["If-None-Match"] = etag
         if last_modified:
@@ -99,6 +99,9 @@ class Fetcher:
                 return Response("not_modified", 304, headers=hdrs, duration_ms=ms)
             if r.status_code in (404, 410):
                 return Response("gone", r.status_code, headers=hdrs, duration_ms=ms)
+            if r.status_code == 202 and r.headers.get("x-amzn-waf-action"):
+                return Response("blocked", 202, headers=hdrs, duration_ms=ms,
+                                error="bot challenge (AWS WAF): use an official API or manual upload")
             if r.status_code in (401, 403):
                 return Response("blocked", r.status_code, headers=hdrs, duration_ms=ms,
                                 error=f"HTTP {r.status_code} (try headless browser or manual upload)")
@@ -109,5 +112,8 @@ class Fetcher:
                 continue
             if r.status_code >= 400:
                 return Response("failed", r.status_code, headers=hdrs, duration_ms=ms, error=f"HTTP {r.status_code}")
+            if r.status_code != 200 or not r.content:   # 202/204/empty bodies are never content to store
+                return Response("failed", r.status_code, headers=hdrs, duration_ms=ms,
+                                error=f"HTTP {r.status_code} with {len(r.content)} bytes")
             return Response("ok", r.status_code, r.content, r.headers.get("content-type"), hdrs, duration_ms=ms)
         return Response("failed", error=err or "retries exhausted")

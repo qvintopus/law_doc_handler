@@ -2,5 +2,12 @@
 .venv/
 __pycache__/
 *.pyc
-data/
+# data/: law documents (snapshots) and the DB dump are committed so a clone carries them;
+# generated drafts and anything else under data/ stay local.
+data/*
+!data/files/
+data/files/*
+!data/files/snapshots/
+!data/files/templates/
+!data/db/
 .pytest_cache/

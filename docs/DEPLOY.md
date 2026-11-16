@@ -3,6 +3,25 @@
 The same images run in the cloud; what changes is where Postgres, files and the embedding model live,
 and that the API must be protected. Nothing below is needed for local use.
 
+## 0. Moving the local setup to another machine (e.g. one with a GPU)
+
+The repo carries the fetched law documents (`data/files/snapshots/`, content-addressed) and a database dump
+(`data/db/docai.dump`: documents, clauses, crawl state, templates). Refresh the dump before committing:
+
+```bash
+# old machine
+docker compose exec -T postgres pg_dump -U docai -Fc docai > data/db/docai.dump
+git add data/db data/files && git commit -m "Update law data" && git push
+# new machine (repo cloned, .env copied, NVIDIA driver + nvidia-container-toolkit installed)
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d postgres embeddings gotenberg
+docker compose exec -T postgres pg_restore -U docai -d docai --clean --if-exists < data/db/docai.dump
+docker compose run --rm docai docai embed                      # vectors for clauses ingested with --no-embed
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d docai mcp worker
+```
+
+Starting from scratch instead (no dump) is also fine: `docai migrate`, `docai ingest`, `docai templates sync`, and
+re-upload the manual sources. Keep the same embedding model (bge-m3): vectors from different models must not be mixed.
+
 ## 1. Minimum for a single server (simplest)
 
 One VM in an EU region (8 vCPU / 16 GB is enough for the current data; a small GPU makes embedding ~20× faster):

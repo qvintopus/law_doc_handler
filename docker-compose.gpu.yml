@@ -1,0 +1,18 @@
+# GPU override for the embedding service (NVIDIA + nvidia-container-toolkit):
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Pick the TEI image for the card (https://github.com/huggingface/text-embeddings-inference#docker-images):
+#   Turing (T4, RTX 20xx) turing-1.7 · Ampere 8.6 (RTX 30xx, A10) 86-1.7 · Ada (RTX 40xx, L4) 89-1.7 · Hopper hopper-1.7
+#   Ampere 8.0 (A100) / default: 1.7
+# bge-m3 needs ~2.5 GB VRAM in fp16; lower --max-batch-tokens if the card has 4 GB or less.
+services:
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:${TEI_IMAGE_TAG:-89-1.7}
+    command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "16384", "--max-client-batch-size", "64", "--auto-truncate"]
+    mem_limit: 4g
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

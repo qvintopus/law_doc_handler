@@ -119,7 +119,9 @@ def _log(c, run_id, url_id, result, status=None, nbytes=None, ms=None, error=Non
 
 def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
               clean_hash: Callable[[bytes, str | None], str], force: bool = False,
-              respect_robots: bool = True) -> FetchOutcome:
+              respect_robots: bool = True, fetch_as: str | None = None,
+              headers: dict | None = None) -> FetchOutcome:
+    """fetch_as/headers: download from another URL than the one tracked (e.g. Cellar for a EUR-Lex link)."""
     s = settings()
     has_snapshot = u["last_snapshot_id"] is not None
 
@@ -136,9 +138,9 @@ def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
         return FetchOutcome("not_due", u["last_snapshot_id"], False)
 
     # Rule 3: conditional GET (only meaningful when we hold the previous content)
-    r = fetcher.get(u["url"], etag=u["etag"] if has_snapshot else None,
+    r = fetcher.get(fetch_as or u["url"], etag=u["etag"] if has_snapshot else None,
                     last_modified=u["last_modified"] if has_snapshot else None,
-                    respect_robots=respect_robots)
+                    respect_robots=respect_robots, extra_headers=headers)
     cap = max(base_interval, min(base_interval * 8, s.max_interval_days * 86400))
     interval = u["interval_seconds"] or base_interval
 

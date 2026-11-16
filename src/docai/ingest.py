@@ -60,7 +60,8 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
             for t in reader.targets(entry):
                 u = state.ensure_url(entry["id"], t.url, t.role, t.language)
                 out = state.fetch_url(fetcher, run_id, u, base, reader.clean_hash, force=force,
-                                      respect_robots=entry.get("respect_robots", True))
+                                      respect_robots=entry.get("respect_robots", True),
+                                      fetch_as=t.fetch, headers=t.headers)
                 stats[out.result] = stats.get(out.result, 0) + 1
                 if out.result in ("new", "changed"):
                     stats["fetched"] += 1

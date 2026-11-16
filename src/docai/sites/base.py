@@ -10,9 +10,11 @@ from ..model import ParsedDoc
 
 @dataclass
 class Target:
-    url: str
+    url: str             # identity in crawl.urls and the link shown to people
     role: str            # html | pdf
     language: str
+    fetch: str | None = None      # where to actually download it, when that differs (e.g. an official API)
+    headers: dict | None = None   # extra request headers for `fetch` (content negotiation)
 
 
 class Reader:
@@ -42,11 +44,17 @@ class Reader:
 
 
 def html_doc(data: bytes):
-    """Parse HTML bytes; pages without a charset declaration are read as UTF-8 (not lxml's Latin-1 default)."""
-    head = data[:4096].lower()
-    if b"charset" in head or b"encoding=" in head:
-        return lhtml.fromstring(data)
-    return lhtml.fromstring(data.decode("utf-8", errors="replace"))
+    """Parse HTML bytes. Valid UTF-8 is decoded as UTF-8 whatever the page declares (old EUR-Lex pages say
+    'UNICODE-1-1-UTF-8', which lxml does not know and reads as Latin-1); otherwise the declared charset is used,
+    and pages without one are read as UTF-8 with replacement (not lxml's Latin-1 default)."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        head = data[:4096].lower()
+        if b"charset" in head or b"encoding=" in head:
+            return lhtml.fromstring(data)
+        text = data.decode("utf-8", errors="replace")
+    return lhtml.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", text.lstrip("\ufeff")))
 
 
 _READERS: dict[str, Reader] = {}

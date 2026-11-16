@@ -24,7 +24,8 @@ Without Docker for the app: `uv sync`, then the same commands as `uv run docai �
 embeddings on :8080, Gotenberg on :3000).
 
 The embedding service runs on CPU (~1.3 clauses/s on 8 cores; ~5 GB RAM). Use `--no-embed` and `docai embed`
-later for big batches.
+later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the card and start with
+`docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` (roughly 20–50× faster).
 
 ## Commands
 
@@ -48,15 +49,22 @@ later for big batches.
 
 | Reader | Sites | Notes |
 |---|---|---|
-| `eurlex` | EUR-Lex by CELEX | HTML structure + official PDF pages; any language (`languages: [en, lv]`) |
+| `eurlex` | EUR-Lex by CELEX, downloaded from the Publications Office's Cellar | HTML structure + official PDF pages; any language (`languages: [en, lv]`); `consolidated: true` = newest consolidated text (no recitals, no PDF pages); OJ, consolidated and pre-2008 flat layouts |
 | `likumilv` | likumi.lv by id | Laws and MK rules; Latvian superscript numbering kept in paths (`Art. 4¹`); EU directives a law transposes → references. robots.txt forbids historic versions, so versions accumulate from our own snapshots |
 | `webdoc` | any page or uploaded HTML/PDF/TXT | Sections from headings and numbering (`§ 4`, `4.2`); used for marketplace terms |
 | `riigiteataja` | Riigi Teataja act XML (Estonia) | `translation_id` for English translations, or upload the XML saved from the act page |
 
+eur-lex.europa.eu itself now answers automated requests with an AWS WAF challenge (HTTP 202). The reader keeps
+the EUR-Lex link as the tracked and cited URL but downloads the same files from Cellar
+(`publications.europa.eu/resource/celex/…`, the Publications Office's machine-access endpoint) by content
+negotiation; the newest consolidated version is looked up on its SPARQL endpoint.
+
 Lithuanian e-TAR is behind a Cloudflare challenge: use `webdoc` + `docai upload` for LT acts.
 
-Allegro, eBay and Ovoko block automated access (bot protection / robots.txt), so their entries are
-`mode: manual`: save the page (or PDF) in a browser and run `docai upload`.
+Allegro, eBay and Ovoko are `mode: manual` (checked 16 Nov 2026): Allegro answers 403 / stalls automated requests
+(its robots.txt would allow `/regulamin`), eBay's robots.txt forbids automated access without express permission,
+and Ovoko (about.ovoko.com, rrr.lt) is behind a Cloudflare challenge. Save the page (or PDF) in a browser and run
+`docai upload`.
 
 ## How refetching is avoided
 
