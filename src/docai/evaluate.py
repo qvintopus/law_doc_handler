@@ -25,16 +25,33 @@ def _hit(result: dict, expect: str) -> bool:
         or path.startswith(p + " ")
 
 
-def run(mode: str = "hybrid", k: int = 10, file: Path | None = None, save: bool = True) -> dict:
+def run(mode: str = "hybrid", k: int = 10, file: Path | None = None, save: bool = True,
+        url: str | None = None, api_key: str | None = None, strictness: float = 0.0) -> dict:
+    """With `url`, asks a running server (e.g. the GPU machine through a tunnel) instead of the local database."""
     qs = yaml.safe_load((file or golden_path()).read_text())["questions"]
-    with conn() as c:
-        loaded = {r["source_id"] for r in c.execute("SELECT DISTINCT source_id FROM source.documents WHERE valid_to IS NULL")}
+    if url:
+        import httpx
+        http = httpx.Client(base_url=url.rstrip("/"), timeout=120,
+                            headers={"X-API-Key": api_key} if api_key else {})
+        docs = http.post("/documents", json={}).raise_for_status().json()
+        loaded = {d["source_id"] for d in (docs if isinstance(docs, list) else docs["documents"])}
+
+        def ask(q):
+            return http.post("/search", json={"query": q, "mode": mode, "limit": k, "strictness": strictness}
+                             ).raise_for_status().json()["results"]
+        save = False
+    else:
+        with conn() as c:
+            loaded = {r["source_id"] for r in c.execute("SELECT DISTINCT source_id FROM source.documents WHERE valid_to IS NULL")}
+
+        def ask(q):
+            return search(q, Scope(), mode=mode, limit=k, client="eval", strictness=strictness)["results"]
     rows, r5, r10, mrr, n = [], 0, 0, 0.0, 0
     for item in qs:
         if not any(e.split(":")[0] in loaded for e in item["expect"]):
             continue
         n += 1
-        res = search(item["q"], Scope(), mode=mode, limit=k, client="eval")["results"]
+        res = ask(item["q"])
         rank = next((i + 1 for i, r in enumerate(res) if any(_hit(r, e) for e in item["expect"])), None)
         r5 += bool(rank and rank <= 5)
         r10 += bool(rank and rank <= 10)

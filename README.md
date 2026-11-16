@@ -109,6 +109,18 @@ the results) narrows the same search: every word in it must appear, with the sam
 The UI filter pills (Laws, Language, Parts, Matching) set the scope; each (i) bubble explains its part with clickable
 examples. Searches are linkable: `/#search?q=…&r=…`.
 
+**Word matching, loose ↔ strict** (`strictness` 0…1 over REST/MCP, the slider under Matching). Small words (*can, be,
+to*) are ignored and every other word weighs idf², so rare words count most. A passage must hold `strictness` of that
+weight: 0 (default, *Loose*) = any key word, passages with more of them first; 1 (*Strict*) = every word. In Smart mode
+passages found by meaning still come in whatever the setting; in Words only mode it decides what is found.
+When meaning search is down, Smart falls back to word matching and says so.
+
+**Synonyms across languages** (`synonyms.yaml`): a query word in a group is matched as all of the group's terms,
+counted as one word, so `airbags` also finds the Latvian law's *drošības spilvenu*. Results list them under
+`synonyms` and the UI shows them as “Same as” chips and highlights them. Add a group when a key term is missing; keep
+groups to true equivalents. Measure with `docai eval` locally, or `docai eval --url https://host` against a running
+server (e.g. the GPU machine, which has every embedding).
+
 ## How refetching is avoided
 
 1. URLs are normalized and stored once in `crawl.urls`.

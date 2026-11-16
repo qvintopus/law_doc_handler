@@ -1,0 +1,106 @@
+# Cross-language synonyms for word matching. When a query word (or run of words) matches any term of a group,
+# word matching looks for every term of the group, counted as one word: "airbags" also finds the Latvian law's
+# "drošības spilvenu". Terms match word starts in any form (as search does: "spilvens" ~ "spilvenu", "spilveni").
+# Keep groups to things that mean the same; related-but-different terms belong in separate groups.
+# Meaning search already crosses languages; this helps where it ranks the one clause that matters too low.
+groups:
+  - id: airbag
+    en: [airbag, air bag]
+    lv: [drošības spilvens]
+    lt: [oro pagalvė]
+    et: [turvapadi]
+    pl: [poduszka powietrzna]
+    ru: [подушка безопасности]
+
+  - id: seat-belt-pretensioner
+    en: [seat belt pretensioner, seat-belt pretensioner, belt pretensioner, pretensioner]
+    lv: [drošības jostu nospriegošanas sistēma, jostas nospriegotājs, drošības jostu spriegotājs]
+    lt: [diržo įtempiklis]
+    et: [turvavöö eelpingutaja]
+    pl: [napinacz pasa]
+    ru: [преднатяжитель ремня]
+
+  - id: pyrotechnic-article
+    en: [pyrotechnic article, pyrotechnic]
+    lv: [pirotehniskais izstrādājums, pirotehnisks]
+    pl: [wyrób pirotechniczny]
+    ru: [пиротехническое изделие]
+
+  - id: consumer
+    en: [consumer]
+    lv: [patērētājs]
+    lt: [vartotojas]
+    et: [tarbija]
+    pl: [konsument]
+    ru: [потребитель]
+
+  - id: trader
+    en: [trader]
+    lv: [tirgotājs]
+    ru: [торговец]
+
+  - id: seller
+    en: [seller]
+    lv: [pārdevējs]
+    pl: [sprzedawca]
+    ru: [продавец]
+
+  - id: sell
+    en: [sell, sold, sale, selling]
+    lv: [pārdot, pārdošana]
+    pl: [sprzedaż]
+    ru: [продажа, продавать, продать]
+
+  - id: vehicle
+    en: [vehicle, motor vehicle]
+    lv: [transportlīdzeklis]
+    lt: [transporto priemonė]
+    et: [sõiduk]
+    pl: [pojazd]
+    ru: [транспортное средство]
+
+  - id: end-of-life-vehicle
+    en: [end-of-life vehicle, end of life vehicle]
+    lv: [nolietots transportlīdzeklis]
+
+  - id: spare-part
+    en: [spare part, vehicle part, car part]
+    lv: [rezerves daļa]
+    pl: [część zamienna]
+    ru: [запасная часть]
+
+  - id: online-marketplace
+    en: [online marketplace]
+    lv: [tiešsaistes tirdzniecības vieta]
+
+  - id: online-platform
+    en: [online platform]
+    lv: [tiešsaistes platforma]
+    pl: [platforma internetowa]
+
+  - id: personal-data
+    en: [personal data]
+    lv: [personas dati]
+    pl: [dane osobowe]
+    ru: [персональные данные]
+
+  - id: illegal-content
+    en: [illegal content]
+    lv: [nelikumīgs saturs]
+
+  - id: right-of-withdrawal
+    en: [right of withdrawal]
+    lv: [atteikuma tiesības]
+
+  - id: distance-contract
+    en: [distance contract]
+    lv: [distances līgums]
+
+  - id: guarantee
+    en: [guarantee, warranty]
+    lv: [garantija]
+    ru: [гарантия]
+
+  - id: treatment-facility
+    en: [authorised treatment facility, treatment facility, dismantler]
+    lv: [apstrādes uzņēmums]

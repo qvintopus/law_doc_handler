@@ -7,6 +7,6 @@ RUN uv sync --no-install-project --no-dev
 COPY src ./src
 COPY migrations ./migrations
 COPY templates ./templates
-COPY rules.yaml ./rules.yaml
+COPY rules.yaml synonyms.yaml ./
 COPY tests/golden.yaml ./tests/golden.yaml
 RUN uv sync --no-dev

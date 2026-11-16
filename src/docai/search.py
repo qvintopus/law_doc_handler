@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
-from . import embed, links
+from . import embed, links, synonyms
 from .db import conn
 
 
@@ -166,7 +166,11 @@ def _stem(w: str) -> str:
 
 
 RECITAL_WEIGHT = 0.6     # recitals explain, articles bind: rank operative text first (still searchable)
-KEYWORD_WEIGHT = 0.15    # hybrid: keyword (all terms must match) counts less than meaning; tuned with `docai eval`
+KEYWORD_WEIGHT = 0.10    # hybrid: word matches count less than meaning; tuned on full GPU data (`docai eval --url`)
+
+
+def _keep(w: str) -> bool:
+    return len(w) > 2 and w not in STOP and not w.isdigit()
 
 
 def _tsquery(q: str, op: str = "|") -> str | None:
@@ -337,11 +341,27 @@ def citation(r: dict) -> str:
     return f"{r.get('short_title') or r.get('external_id') or r.get('title', '')[:60]} {r['path']}{page}"
 
 
+def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[int]:
+    """Nearest clauses by meaning, best first."""
+    c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+    c.execute("SET LOCAL hnsw.ef_search = 200")
+    rows = c.execute(
+        f"""WITH hits AS MATERIALIZED (
+              SELECT c.id, e.embedding <=> %s AS dist
+              FROM vector.embeddings e JOIN clause.clauses c ON c.id=e.clause_id
+              JOIN source.documents d ON d.id=c.doc_id
+              WHERE {where} ORDER BY e.embedding <=> %s LIMIT %s)
+            SELECT id FROM hits ORDER BY dist""",
+        [qv, *params, qv, pool_n]).fetchall()
+    return [r["id"] for r in rows]
+
+
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
            level: Literal["clause", "document"] = "clause", limit: int = 10,
            collapse_languages: bool = True, client: str = "api", keyword_weight: float | None = None,
-           refine: str | None = None) -> dict:
-    """`query` understands the query language above; `refine` narrows the same results further: every word in it
+           refine: str | None = None, strictness: float = 0.0) -> dict:
+    """`strictness` (0..1) is how many of the free words a word match needs: 0 = any (rare words weigh most),
+    1 = all. `query` understands the query language above; `refine` narrows the same results further: every word in it
     must appear (in any word form), plus its phrases, exclusions and operators."""
     t0 = time.monotonic()
     scope = scope or Scope()
@@ -371,56 +391,50 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             mode_used = mode
         query_for_rank = rank_q
         qv = None
+        syn_used: list[dict] = []
         if mode_used != "filter" and mode in ("hybrid", "semantic"):
             try:
                 qv = embed.embed_query(query_for_rank)
             except embed.EmbedUnavailable as e:
                 notes.append("Meaning search is offline (embedding service not reachable), so these are word "
-                             f"matches only, ranked by how many of your words they contain. Detail: {e}")
+                             f"matches only, ranked by how many of your key words they contain. Detail: {e}")
                 if mode == "hybrid":
                     mode_used = "keyword"
         if mode_used != "filter" and mode in ("hybrid", "keyword") and _tsquery(query_for_rank):
-            # all terms first (precise); loosen to any term in keyword mode, or when meaning search is down
-            # (otherwise a natural question like "can airbags be sold to consumers?" finds nothing)
-            rows = []
-            terms = (_tsquery(query_for_rank) or "").split(" | ")
-            for op in (("&", "|") if mode == "keyword" or qv is None else ("&",)):
-                # any-term pass: clauses holding more of the words first, rare words counting most (IDF),
-                # so "airbags" outweighs "sold" and "consumers"
-                cover, cover_p = "NULL::float", []
-                if op == "|":
-                    n_all = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit").fetchone()["n"] or 1
-                    for t in terms:
-                        df = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit AND tsv @@ "
-                                       "to_tsquery('simple', %s)", (t,)).fetchone()["n"]
-                        cover_p += [t, math.log((n_all + 1) / (df + 1)) ** 2]     # squared: one rare word beats two common ones
-                    cover = " + ".join(["(c.tsv @@ to_tsquery('simple', %s))::int * %s"] * len(terms))
-                rows = c.execute(
-                    f"""SELECT c.id FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id,
-                               to_tsquery('simple', %s) q
-                        WHERE c.is_unit AND c.tsv @@ q AND {where}
-                        ORDER BY {cover} DESC, ts_rank_cd(c.tsv, q, 1|32) DESC LIMIT %s""",
-                    [_tsquery(query_for_rank, op), *params, *cover_p, pool_n]).fetchall()
-                if len(rows) >= 3:
-                    break
+            # Word matching with partial matches. Each word weighs idf² (rare words count most, so "airbags"
+            # outweighs "sold" + "consumers"); a clause needs `strictness` of the total weight: 0 = any word,
+            # 1 = every word. Clauses with more of the weight rank first and count more in hybrid.
+            # each slot is one query word, or a run of words, with its synonyms in other languages (synonyms.yaml)
+            slots = synonyms.slots(query_for_rank, _keep)
+            syn_used = [{"word": x.text, "also": x.synonyms} for x in slots if x.synonyms]
+            terms = [x.tsquery for x in slots]
+            n_all = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit").fetchone()["n"] or 1
+            weights = []
+            for t in terms:
+                df = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit AND tsv @@ "
+                               "to_tsquery('simple', %s)", (t,)).fetchone()["n"]
+                weights.append(math.log((n_all + 1) / (df + 1)) ** 2 if df else 0.0)
+            total = sum(weights) or 1.0
+            st = min(max(strictness, 0.0), 1.0)
+            cover = " + ".join(["(c.tsv @@ to_tsquery('simple', %s))::int * %s::float"] * len(terms))
+            cover_p = [x for t, w in zip(terms, weights) for x in (t, w)]
+            rows = c.execute(
+                f"""SELECT id, cover FROM (
+                      SELECT c.id, ({cover}) AS cover, ts_rank_cd(c.tsv, q, 1|32) AS dens
+                      FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id,
+                           to_tsquery('simple', %s) q
+                      WHERE c.is_unit AND c.tsv @@ q AND {where}) x
+                    WHERE cover >= %s ORDER BY cover DESC, dens DESC LIMIT %s""",
+                [*cover_p, (" & " if st >= 1 else " | ").join(terms), *params,
+                 total * st - 1e-6, pool_n]).fetchall()
             kw = 1.0 if mode == "keyword" else (KEYWORD_WEIGHT if keyword_weight is None else keyword_weight)
             for rank, r in enumerate(rows):
-                ranked[r["id"]] = ranked.get(r["id"], 0) + kw / (60 + rank)
+                ranked[r["id"]] = ranked.get(r["id"], 0) + kw * (r["cover"] / total) / (60 + rank)
                 matched.setdefault(r["id"], []).append("keyword")
         if qv is not None:
-            c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
-            c.execute("SET LOCAL hnsw.ef_search = 200")
-            rows = c.execute(
-                f"""WITH hits AS MATERIALIZED (
-                      SELECT c.id, e.embedding <=> %s AS dist
-                      FROM vector.embeddings e JOIN clause.clauses c ON c.id=e.clause_id
-                      JOIN source.documents d ON d.id=c.doc_id
-                      WHERE {where} ORDER BY e.embedding <=> %s LIMIT %s)
-                    SELECT id FROM hits ORDER BY dist""",
-                [qv, *params, qv, pool_n]).fetchall()
-            for rank, r in enumerate(rows):
-                ranked[r["id"]] = ranked.get(r["id"], 0) + 1 / (60 + rank)
-                matched.setdefault(r["id"], []).append("meaning")
+            for rank, cid in enumerate(_semantic_ids(c, qv, where, params, pool_n)):
+                ranked[cid] = ranked.get(cid, 0) + 1 / (60 + rank)
+                matched.setdefault(cid, []).append("meaning")
 
         if ranked and RECITAL_WEIGHT != 1 and mode_used != "filter":
             for r in c.execute("SELECT id FROM clause.clauses WHERE id = ANY(%s) AND level='recital'", (list(ranked),)):
@@ -471,7 +485,9 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                                  "mode": mode, "level": level, "limit": limit, "refine": refine},
               [r["clause_id"] for r in results], ms)
     return {"query": query, "refine": refine, "mode": mode_used, "count": len(results), "results": results,
-            "understood": describe(pq), "refine_understood": describe(rq), "notes": notes, "ms": ms}
+            "understood": describe(pq) + [{"kind": "synonyms", "value": f"{x['word']} = " + ", ".join(x["also"])}
+                                          for x in syn_used],
+            "synonyms": syn_used, "refine_understood": describe(rq), "notes": notes, "ms": ms}
 
 
 def log_query(client: str, tool: str, args: dict, result_ids: list[int], ms: int | None = None) -> None:

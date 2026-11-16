@@ -193,11 +193,14 @@ def check_listing(title: str, description: str = "", marketplace: Optional[str] 
 
 @app.command("eval")
 def eval_cmd(mode: list[str] = typer.Option(["keyword", "semantic", "hybrid"], "--mode"),
-             show_misses: bool = typer.Option(True)):
+             show_misses: bool = typer.Option(True),
+             url: Optional[str] = typer.Option(None, "--url", help="Evaluate a running server instead of the local DB"),
+             api_key: Optional[str] = typer.Option(None, "--api-key", envvar="DOCAI_API_KEY"),
+             strictness: float = typer.Option(0.0, "--strictness", min=0, max=1)):
     """Golden-set retrieval quality (recall@5/@10, MRR) per search mode."""
     from .evaluate import run
     for m in mode:
-        r = run(m)
+        r = run(m, url=url, api_key=api_key, strictness=strictness)
         typer.secho(f"{m:9s} questions={r['questions']} recall@5={r['recall@5']} recall@10={r['recall@10']} "
                     f"mrr={r['mrr']}", bold=True)
         if show_misses:

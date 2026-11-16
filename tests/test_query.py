@@ -64,3 +64,17 @@ def test_within_is_case_and_spelling_tolerant_and_not_prefix():
     from docai.search import Scope, Within, search
     r = search("processing", Scope(source_ids=["eu-gdpr"], within=[Within(path="article 5")]), mode="keyword", limit=20)
     assert r["results"] and all(x["path"].startswith("Art. 5(") or x["path"] == "Art. 5" for x in r["results"])
+
+
+def test_synonym_slots_cross_languages():
+    from docai.search import _keep
+    from docai.synonyms import slots
+    sl = slots("Can airbags be sold to consumers?", _keep)
+    assert [s.text for s in sl] == ["airbags", "sold", "consumers"]
+    air = sl[0]
+    assert air.group == "airbag" and "drošības spilvens" in air.synonyms and "airbag" not in air.synonyms
+    assert "drošīb:* <-> spilve:*" in air.tsquery
+    lv = slots("Vai drīkst pārdot drošības spilvenus?", _keep)
+    assert [s.group for s in lv] == ["sell", "airbag"]                  # two-word Latvian term is one slot
+    assert [s.text for s in slots("air quality of airline", _keep)] == ["air", "quality", "airline"]
+    assert slots("consultation", _keep)[0].group is None               # 'consumer' must not swallow 'consult'

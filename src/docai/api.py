@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import embed, files, templates, tools
 from .auth import ApiKeyMiddleware
@@ -22,6 +22,7 @@ class SearchRequest(BaseModel):
     limit: int = 10
     collapse_languages: bool = True
     refine: str | None = None
+    strictness: float = Field(0.0, ge=0, le=1)   # word matching: 0 = any word (default), 1 = all words
 
 
 class ClausesRequest(BaseModel):
@@ -59,7 +60,7 @@ def health():
 @app.post("/search")
 def search(req: SearchRequest):
     return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest",
-                        refine=req.refine)
+                        refine=req.refine, strictness=req.strictness)
 
 
 @app.post("/documents")

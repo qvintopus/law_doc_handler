@@ -29,7 +29,7 @@ def _j(x) -> str:
 @mcp.tool()
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
            level: Literal["clause", "document"] = "clause", limit: int = 10, collapse_languages: bool = True,
-           refine: str | None = None) -> str:
+           refine: str | None = None, strictness: float = 0.0) -> str:
     """Hybrid (keyword + meaning) search over clauses. Questions may be in any language (LV/EN/RU...).
     Use mode="keyword" for numbers or rare terms; hybrid (default) for questions.
     Query language (Google-like): free words rank approximately; "exact phrase" must appear; -word / -"phrase"
@@ -37,8 +37,11 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
     (prefix any operator with - to exclude). refine= narrows the same search: all its words must appear.
     Returns clauses with clause_id, path, context headings, text, pages and a ready citation.
     collapse_languages=True returns each clause once even if loaded in several languages;
-    set scope.language=['lv'] to get Latvian text."""
-    return _j(tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp", refine=refine))
+    set scope.language=['lv'] to get Latvian text.
+    strictness (0..1): how many of the free words a word match needs; 0 = any word, rare words weighing most
+    (default, best for questions), 1 = every word (precise term lookups)."""
+    return _j(tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp", refine=refine,
+                           strictness=strictness))
 
 
 @mcp.tool()

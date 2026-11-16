@@ -153,6 +153,11 @@
   .radios button { text-align: left; font: inherit; background: var(--panel); color: var(--ink); border: 1px solid var(--line);
                    border-radius: 8px; padding: 8px 12px; cursor: pointer; display: grid; gap: 1px; }
   .radios button span { color: var(--muted); font-size: 13px; }
+  .strict { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .strict input[type=range] { width: 100%; accent-color: var(--accent); margin: 6px 0 0; padding: 0; border: 0; background: none; }
+  .strict .ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .strict p { margin: 6px 0 0; min-height: 2.6em; }
+  .strict.off { opacity: .5; }
   .radios button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
   .seg button { font: inherit; font-size: 13px; background: var(--panel); color: var(--muted); border: 0; padding: 4px 9px; cursor: pointer; }
@@ -177,6 +182,7 @@
   .understood .u i { font-style: normal; color: var(--muted); margin-right: 4px; }
   .understood .u.neg b { text-decoration: line-through; text-decoration-color: var(--bad); }
   .understood .u.ph b::before, .understood .u.ph b::after { content: '"'; color: var(--muted); }
+  .understood .u.syn b { font-weight: 500; }
   .understood .u.rf { border-style: dashed; border-color: var(--accent); }
   mark.ph { box-shadow: inset 0 -2px 0 var(--target-line); font-weight: 600; }
   .tip { position: absolute; z-index: 30; width: 460px; max-width: calc(100vw - 24px); background: var(--panel); color: var(--ink);
@@ -342,6 +348,12 @@
             <button type="button" data-mode="semantic"><b>Meaning</b><span>Same idea in other words or another language.</span></button>
             <button type="button" data-mode="keyword"><b>Words only</b><span>Only text containing your words (any word form). Good for terms and numbers.</span></button>
           </div>
+          <div class="strict" id="strictbox">
+            <div class="pophd"><b>Word matching</b><button type="button" class="info" data-info="strict" aria-label="About word matching">i</button></div>
+            <input type="range" id="sstrict" min="0" max="100" step="25" value="0" aria-label="Word matching, loose to strict" aria-describedby="strictval">
+            <div class="ticks" aria-hidden="true"><span>Loose</span><span>Strict</span></div>
+            <p class="meta" id="strictval"></p>
+          </div>
         </div></div>
 
       <button type="button" class="link" id="freset" hidden>Reset filters</button>
@@ -489,15 +501,21 @@ function parseQ(q) {
   return out;
 }
 // highlight: free words in any form (prefix stems) and "phrases" exactly (group ph)
-function termRegex(q) {
+// synonyms the server searched for too (synonyms.yaml), as in search: gentle stem, any ending, words adjacent
+const tstem = t => t.length >= 10 ? t.slice(0, -3) : t.length >= 7 ? t.slice(0, -2) : t.length >= 5 ? t.slice(0, -1) : t;
+const synTerms = syn => [...new Set((syn || []).flatMap(x => x.also))];
+function termRegex(q, also = []) {
   const p = parseQ(q);
+  const alts = [...new Set(also.map(l => (l.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+    .map(t => reEsc(tstem(t)) + "[\\p{L}\\p{N}]*").join("[\\s-]+")).filter(Boolean))].sort((a, b) => b.length - a.length);
   const words = [...new Set((p.words.join(" ").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
     .filter(w => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w)).map(w => w.length >= 5 ? stem(w) : w))];
   const phrases = [...new Set(p.phrases.map(x => x.toLowerCase().split(/\s+/).filter(Boolean).map(reEsc).join("\\s+")))].filter(Boolean);
-  if (!words.length && !phrases.length) return null;
+  if (!words.length && !phrases.length && !alts.length) return null;
   phrases.sort((a, b) => b.length - a.length); words.sort((a, b) => b.length - a.length);
   const parts = [];
   if (phrases.length) parts.push(`(?<ph>(?:${phrases.join("|")})(?![\\p{L}\\p{N}]))`);
+  if (alts.length) parts.push(`(?:${alts.join("|")})`);
   if (words.length) parts.push(`(?:${words.map(reEsc).join("|")})[\\p{L}\\p{N}]*`);
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${parts.join("|")})`, "giu");
 }
@@ -553,8 +571,13 @@ const LEVEL = {article: "Article", paragraph: "Paragraph", point: "Point", recit
                chunk: "Passage", chapter: "Chapter", section: "Section", part: "Part", title: "Title"};
 const BY = {both: "Words + meaning", keyword: "Your words", meaning: "Meaning", filter: "Filter match"};
 const KINDS = ["operative", "recital", "annex"];
+const STRICT = {0: ["Loose", "Loose: text with any of your key words counts. Rare words weigh most, so “airbags” matters more than “sold”."],
+  25: ["Some words", "Text needs some of your key words (about a quarter of their weight)."],
+  50: ["Half the words", "Text needs about half of your key words, rare ones weighing most."],
+  75: ["Most words", "Text needs most of your key words."],
+  100: ["All words", "Strict: every one of your words must appear (in any form). Few but precise results."]};
 const LANG_NAMES = {en: "English", lv: "Latvian", ru: "Russian", lt: "Lithuanian", et: "Estonian", pl: "Polish", de: "German"};
-const S = {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid", view: "group",
+const S = {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid", strict: 0, view: "group",
            limit: 20, collapsed: []};
 try { Object.assign(S, JSON.parse(localStorage.getItem("docai-search") || "{}")); } catch {}
 const saveS = () => { try { localStorage.setItem("docai-search", JSON.stringify(S)); } catch {} };
@@ -583,6 +606,9 @@ const INFO = {
     </table>
     <p>Combine freely: <code class="try" data-q='airbag "pyrotechnic articles" -type:recital'>airbag "pyrotechnic articles" -type:recital</code>.
     Only operators, no words, lists the text in order: <code class="try" data-q='source:gdpr in:"Art. 6"'>source:gdpr in:"Art. 6"</code>.</p>
+    <p>Known terms also match their translations: <code class="try" data-q='airbags sold to consumers'>airbags</code>
+      finds Latvian <i>drošības spilvens</i> and Polish <i>poduszka powietrzna</i> too (shown as “Same as” under the bar).
+      How many of your words must match is set under Matching.</p>
     <p class="hint">Click an example to run it. The line under the bar shows how your search was understood.</p>`,
   refine: `<h5>Refine these results</h5>
     <p>Narrows the search above without starting over. The order stays; results that don't fit drop out. It updates as you type.</p>
@@ -616,6 +642,15 @@ const INFO = {
       <tr><td><b>Meaning</b></td><td>Ignores exact words: finds paraphrases and other languages. Good for questions.</td></tr>
       <tr><td><b>Words only</b></td><td>Text containing your words in any form, nothing else. Good for terms, codes and numbers.</td></tr></table>
     <p class="hint">“Quoted phrases” and -exclusions are always strict, in every mode.</p>`,
+  strict: `<h5>Word matching: loose ↔ strict</h5>
+    <p>How many of your words a passage must contain to count as a word match. Small words like <i>can, be, to</i>
+      are ignored, and rare words weigh more than common ones.</p>
+    <table><tr><td><b>Loose</b></td><td>Default. Any key word is enough; passages with more of them rank higher. Best for
+      questions: <code class="try" data-q="Can airbags be sold to consumers?">Can airbags be sold to consumers?</code></td></tr>
+      <tr><td><b>Strict</b></td><td>Every word must appear. Best for exact terms:
+      <code class="try" data-q="trader traceability">trader traceability</code></td></tr></table>
+    <p class="hint">In Smart mode, passages that match by meaning are found whatever this is set to. In Words only mode
+      it decides what is found at all. Synonyms in other languages count as the same word.</p>`,
 };
 const tip = $("#tip");
 let tipFor = null, tipPinned = false, tipTimer = 0;
@@ -691,8 +726,13 @@ function renderPills() {
   let pv = k.length === 3 ? "Everything" : k.length ? k.map(x => kname[x]).join(" + ") : "Nothing";
   if (S.within) pv = (k.length === 3 ? "" : pv + " · ") + "in " + S.within;
   $("#pv-parts").textContent = pv;
-  $("#pv-mode").textContent = {hybrid: "Smart", semantic: "Meaning", keyword: "Words only"}[S.mode];
-  const set = {sources: !!S.sources.length, lang: !!S.langs.length, parts: k.length !== 3 || !!S.within, mode: S.mode !== "hybrid"};
+  $("#pv-mode").textContent = {hybrid: "Smart", semantic: "Meaning", keyword: "Words only"}[S.mode] +
+    (S.mode !== "semantic" && S.strict ? ` · ${STRICT[S.strict][0]}` : "");
+  const set = {sources: !!S.sources.length, lang: !!S.langs.length, parts: k.length !== 3 || !!S.within,
+               mode: S.mode !== "hybrid" || !!S.strict};
+  $("#sstrict").value = S.strict; $("#sstrict").disabled = S.mode === "semantic";
+  $("#strictbox").classList.toggle("off", S.mode === "semantic");
+  $("#strictval").textContent = S.mode === "semantic" ? "Not used in Meaning mode: it ignores exact words." : STRICT[S.strict][1];
   document.querySelectorAll(".pill").forEach(b => b.classList.toggle("set", set[b.dataset.pop]));
   $("#freset").hidden = !Object.values(set).some(Boolean);
   $("#srcmode").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === S.srcMode));
@@ -740,6 +780,7 @@ $("#kindlist").onclick = e => {
 $("#swithin").oninput = e => { S.within = e.target.value.trim(); changed(); };
 $("#swithin").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); closePops(); applyFilters(); } };
 $("#withineg").onclick = e => { const b = e.target.closest("button"); if (b) { S.within = b.dataset.v; $("#swithin").value = S.within; changed(); } };
+$("#sstrict").oninput = e => { S.strict = +e.target.value; changed(); };
 $("#modelist").onclick = e => { const b = e.target.closest("button"); if (b) { S.mode = b.dataset.mode; changed(); closePops(); applyFilters(); } };
 document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => {
   ({sources: () => { S.sources = []; S.srcMode = "include"; renderSources(); }, lang: () => S.langs = [],
@@ -747,7 +788,7 @@ document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => {
   changed();
 });
 $("#freset").onclick = () => {
-  Object.assign(S, {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid"});
+  Object.assign(S, {sources: [], srcMode: "include", langs: [], kinds: [...KINDS], within: "", mode: "hybrid", strict: 0});
   renderSources(); filtersDirty = true; applyFilters();
 };
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => { S.view = b.dataset.view; saveS(); renderPills(); renderResults(); });
@@ -814,7 +855,7 @@ async function runSearch() {
   else $("#sresults").style.opacity = .55;
   try {
     const r = await api("/search", {method: "POST", body: JSON.stringify(
-      {query: q, refine: refine || null, scope: buildScope(), mode: S.mode, limit: S.limit})});
+      {query: q, refine: refine || null, scope: buildScope(), mode: S.mode, limit: S.limit, strictness: S.strict / 100})});
     if (seq !== searchSeq) return;            // a newer search is on its way
     lastSearch = {q, refine, ...r, results: r.results, langs: [...S.langs]};
     history.replaceState(null, "", searchHash());
@@ -835,13 +876,18 @@ $("#refine").onkeydown = e => { if (e.key === "Enter") { clearTimeout(refineTime
 // how the search was understood
 const UK = {words: ["Approximate", ""], phrase: ["Exact", "ph"], exclude: ["Without", "neg"], source: ["Law", ""],
             not_source: ["Not law", "neg"], lang: ["Language", ""], in: ["Inside", ""], not_in: ["Not inside", "neg"],
-            type: ["Only", ""], not_type: ["Without", "neg"]};
+            type: ["Only", ""], not_type: ["Without", "neg"], synonyms: ["Same as", "syn"]};
 const TYPE_NAME = {operative: "articles", recital: "recitals", annex: "annexes"};
 function understoodHtml(items, refine) {
   return items.map(u => {
     const [k, cls] = refine && u.kind === "words" ? ["Must contain", ""] : UK[u.kind] || [u.kind, ""];
-    const v = u.kind.endsWith("type") ? TYPE_NAME[u.value] || u.value : u.value;
-    return `<span class="u ${cls}${refine ? " rf" : ""}"><i>${refine ? "Refine · " : ""}${k}</i><b>${esc(v)}</b></span>`;
+    let v = u.kind.endsWith("type") ? TYPE_NAME[u.value] || u.value : u.value, title = "";
+    if (u.kind === "synonyms") {                     // "airbags = a, b, c, d" → "airbags = a, b +2"
+      const [w, list = ""] = u.value.split(" = "), xs = list.split(", ");
+      v = `${w} = ${xs.slice(0, 2).join(", ")}${xs.length > 2 ? ` +${xs.length - 2}` : ""}`;
+      title = ` title="Also searched for: ${esc(list)}"`;
+    }
+    return `<span class="u ${cls}${refine ? " rf" : ""}"${title}><i>${refine ? "Refine · " : ""}${k}</i><b>${esc(v)}</b></span>`;
   }).join("");
 }
 
@@ -889,7 +935,7 @@ function renderResults() {
   renderLangs();
   if (!lastSearch.q) return renderStart();
   const {q, refine, results, notes = [], count, ms} = lastSearch;
-  const re = termRegex([q, refine].filter(Boolean).join(" "));
+  const re = termRegex([q, refine].filter(Boolean).join(" "), synTerms(lastSearch.synonyms));
   $("#stools").hidden = false;
   $("#understood").innerHTML = (lastSearch.understood?.length || lastSearch.refine_understood?.length)
     ? `<span class="meta">Searching for</span>` + understoodHtml(lastSearch.understood || []) +
@@ -900,6 +946,8 @@ function renderResults() {
       ? "Nothing in these results fits the refinement. Loosen it or clear it."
       : notes.length ? "Meaning search is offline (see the notice above), so only clauses containing your words can be \
 found. Try the key word alone, e.g. airbag, or its other language form."
+      : S.strict && S.mode !== "semantic" ? "Word matching is set to “" + STRICT[S.strict][0] + "”: no text has enough of \
+your words. Move the slider under Matching toward Loose, or use fewer words."
       : "Try fewer words, remove quotes or operators, or reset the filters."}</p>${refine
       ? `<button type="button" class="small" id="refclear">Clear the refinement</button>` : ""}</div>`;
   else if (S.view !== "group") body = `<div class="doc-group">${results.map((x, i) => hitHtml(x, i, re, true)).join("")}</div>`;
@@ -977,7 +1025,8 @@ function renderReader(docId, v, q) {
   const blockOf = c => { let x = c; while (x && !BLOCKS.has(x.level) && x.level !== "recital") x = byId.get(x.parent_id); return x; };
   const tocOf = c => { let x = c; while (x && !TOC_LEVELS.has(x.level)) x = byId.get(x.parent_id); return x; };
   const hits = (hitsByDoc()[docId] || []).filter(id => byId.has(id)).sort((a, b) => idx.get(a) - idx.get(b));
-  R = {docId, v, q, re: termRegex(q), byId, idx, end, blockOf, tocOf, hits, cur: null, target: null, pdfPage: null, quietUntil: 0};
+  const fromSearch = q && q === [lastSearch.q, lastSearch.refine].filter(Boolean).join(" ");
+  R = {docId, v, q, re: termRegex(q, fromSearch ? synTerms(lastSearch.synonyms) : []), byId, idx, end, blockOf, tocOf, hits, cur: null, target: null, pdfPage: null, quietUntil: 0};
   const d = v.document, s = v.source || {};
 
   // header: what this is, where it came from, other languages, match navigation

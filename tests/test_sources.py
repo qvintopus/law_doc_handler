@@ -127,4 +127,16 @@ def test_question_still_finds_results_when_meaning_search_is_down(monkeypatch):
     monkeypatch.setattr(embed, "embed_query", down)
     r = search("Can airbags be sold to consumers?", limit=5)
     assert r["mode"] == "keyword" and r["notes"]
-    assert r["results"] and "airbag" in r["results"][0]["text"].lower() + r["results"][0].get("snippet", "").lower()
+    top = r["results"][0]["text"].lower()
+    assert "airbag" in top or "spilven" in top                  # English or, via synonyms, Latvian
+
+
+@db
+def test_strictness_loose_finds_partial_strict_needs_all():
+    from docai.search import search
+    q = "airbags sold to consumers"
+    loose = search(q, mode="keyword", limit=20, strictness=0)
+    strict = search(q, mode="keyword", limit=20, strictness=1)
+    assert loose["count"] > strict["count"]
+    assert any(x["source_id"] == "lv-pyrotechnics" for x in loose["results"])   # via 'drošības spilvenu'
+    assert loose["synonyms"] and loose["synonyms"][0]["word"] == "airbags"
