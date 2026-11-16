@@ -21,7 +21,7 @@ Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8001/m
 The web UI (search, documents, crawl status, change review, drafting) is at `http://localhost:8000/`.
 Set `DOCAI_API_KEY` in `.env` to require a key on REST and MCP (`Authorization: Bearer …`); see docs/DEPLOY.md.
 Without Docker for the app: `uv sync`, then the same commands as `uv run docai …` (Postgres on :5433,
-embeddings on :8080, Gotenberg on :3000).
+embeddings on :8080, Gotenberg on :3001, set `DOCAI_GOTENBERG_URL=http://localhost:3001`).
 
 The embedding service runs on CPU (~1.3 clauses/s on 8 cores; ~5 GB RAM). Use `--no-embed` and `docai embed`
 later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the card and start with

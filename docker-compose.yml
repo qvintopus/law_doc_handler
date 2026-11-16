@@ -60,7 +60,7 @@ services:
   # DOCX -> PDF for generated drafts.
   gotenberg:
     image: gotenberg/gotenberg:8
-    ports: ["127.0.0.1:3000:3000"]
+    ports: ["127.0.0.1:3001:3000"]
 
 volumes:
   pgdata:

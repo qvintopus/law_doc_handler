@@ -4,11 +4,12 @@
 #   Turing (T4, RTX 20xx) turing-1.7 · Ampere 8.6 (RTX 30xx, A10) 86-1.7 · Ada (RTX 40xx, L4) 89-1.7 · Hopper hopper-1.7
 #   Ampere 8.0 (A100) / default: 1.7
 # bge-m3 needs ~2.5 GB VRAM in fp16; lower --max-batch-tokens if the card has 4 GB or less.
+# Host RAM: bge-m3 ships only pytorch_model.bin (no safetensors), so loading it peaks well above 4g -> OOM kill (exit 137).
 services:
   embeddings:
     image: ghcr.io/huggingface/text-embeddings-inference:${TEI_IMAGE_TAG:-89-1.7}
     command: ["--model-id", "BAAI/bge-m3", "--max-batch-tokens", "16384", "--max-client-batch-size", "64", "--auto-truncate"]
-    mem_limit: 4g
+    mem_limit: 10g
     deploy:
       resources:
         reservations:
