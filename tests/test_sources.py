@@ -115,3 +115,16 @@ def test_reader_view_and_inline_file():
     lv = next(p["doc_id"] for p in v["parallel"] if p["language"] == "lv")
     assert c.get(f"/documents/{lv}/clause", params={"path": "Art. 5"}).json()["clause_id"] not in (None, art5["id"])
     assert c.get(v["source"]["file_url"], params={"download": 1}).headers["content-disposition"].startswith("attachment")
+
+
+@db
+def test_question_still_finds_results_when_meaning_search_is_down(monkeypatch):
+    from docai import embed
+    from docai.search import search
+
+    def down(q):
+        raise embed.EmbedUnavailable("test: embeddings offline")
+    monkeypatch.setattr(embed, "embed_query", down)
+    r = search("Can airbags be sold to consumers?", limit=5)
+    assert r["mode"] == "keyword" and r["notes"]
+    assert r["results"] and "airbag" in r["results"][0]["text"].lower() + r["results"][0].get("snippet", "").lower()

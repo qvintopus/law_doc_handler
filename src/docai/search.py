@@ -3,6 +3,7 @@
 The scope is applied as a SQL WHERE before ranking, identically in every mode, so `within`
 and `exclude` are guarantees, not post-filters.
 """
+import math
 import re
 import time
 from datetime import date
@@ -369,40 +370,57 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
         else:
             mode_used = mode
         query_for_rank = rank_q
+        qv = None
+        if mode_used != "filter" and mode in ("hybrid", "semantic"):
+            try:
+                qv = embed.embed_query(query_for_rank)
+            except embed.EmbedUnavailable as e:
+                notes.append("Meaning search is offline (embedding service not reachable), so these are word "
+                             f"matches only, ranked by how many of your words they contain. Detail: {e}")
+                if mode == "hybrid":
+                    mode_used = "keyword"
         if mode_used != "filter" and mode in ("hybrid", "keyword") and _tsquery(query_for_rank):
-            # all terms first (precise); in hybrid, loosen to any term only for pure keyword mode
+            # all terms first (precise); loosen to any term in keyword mode, or when meaning search is down
+            # (otherwise a natural question like "can airbags be sold to consumers?" finds nothing)
             rows = []
-            for op in (("&", "|") if mode == "keyword" else ("&",)):
+            terms = (_tsquery(query_for_rank) or "").split(" | ")
+            for op in (("&", "|") if mode == "keyword" or qv is None else ("&",)):
+                # any-term pass: clauses holding more of the words first, rare words counting most (IDF),
+                # so "airbags" outweighs "sold" and "consumers"
+                cover, cover_p = "NULL::float", []
+                if op == "|":
+                    n_all = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit").fetchone()["n"] or 1
+                    for t in terms:
+                        df = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit AND tsv @@ "
+                                       "to_tsquery('simple', %s)", (t,)).fetchone()["n"]
+                        cover_p += [t, math.log((n_all + 1) / (df + 1)) ** 2]     # squared: one rare word beats two common ones
+                    cover = " + ".join(["(c.tsv @@ to_tsquery('simple', %s))::int * %s"] * len(terms))
                 rows = c.execute(
                     f"""SELECT c.id FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id,
                                to_tsquery('simple', %s) q
                         WHERE c.is_unit AND c.tsv @@ q AND {where}
-                        ORDER BY ts_rank_cd(c.tsv, q, 1|32) DESC LIMIT %s""",
-                    [_tsquery(query_for_rank, op), *params, pool_n]).fetchall()
+                        ORDER BY {cover} DESC, ts_rank_cd(c.tsv, q, 1|32) DESC LIMIT %s""",
+                    [_tsquery(query_for_rank, op), *params, *cover_p, pool_n]).fetchall()
                 if len(rows) >= 3:
                     break
             kw = 1.0 if mode == "keyword" else (KEYWORD_WEIGHT if keyword_weight is None else keyword_weight)
             for rank, r in enumerate(rows):
                 ranked[r["id"]] = ranked.get(r["id"], 0) + kw / (60 + rank)
                 matched.setdefault(r["id"], []).append("keyword")
-        if mode_used != "filter" and mode in ("hybrid", "semantic"):
-            try:
-                qv = embed.embed_query(query_for_rank)
-                c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
-                c.execute("SET LOCAL hnsw.ef_search = 200")
-                rows = c.execute(
-                    f"""WITH hits AS MATERIALIZED (
-                          SELECT c.id, e.embedding <=> %s AS dist
-                          FROM vector.embeddings e JOIN clause.clauses c ON c.id=e.clause_id
-                          JOIN source.documents d ON d.id=c.doc_id
-                          WHERE {where} ORDER BY e.embedding <=> %s LIMIT %s)
-                        SELECT id FROM hits ORDER BY dist""",
-                    [qv, *params, qv, pool_n]).fetchall()
-                for rank, r in enumerate(rows):
-                    ranked[r["id"]] = ranked.get(r["id"], 0) + 1 / (60 + rank)
-                    matched.setdefault(r["id"], []).append("meaning")
-            except embed.EmbedUnavailable as e:
-                notes.append(f"semantic search unavailable, keyword only: {e}")
+        if qv is not None:
+            c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+            c.execute("SET LOCAL hnsw.ef_search = 200")
+            rows = c.execute(
+                f"""WITH hits AS MATERIALIZED (
+                      SELECT c.id, e.embedding <=> %s AS dist
+                      FROM vector.embeddings e JOIN clause.clauses c ON c.id=e.clause_id
+                      JOIN source.documents d ON d.id=c.doc_id
+                      WHERE {where} ORDER BY e.embedding <=> %s LIMIT %s)
+                    SELECT id FROM hits ORDER BY dist""",
+                [qv, *params, qv, pool_n]).fetchall()
+            for rank, r in enumerate(rows):
+                ranked[r["id"]] = ranked.get(r["id"], 0) + 1 / (60 + rank)
+                matched.setdefault(r["id"], []).append("meaning")
 
         if ranked and RECITAL_WEIGHT != 1 and mode_used != "filter":
             for r in c.execute("SELECT id FROM clause.clauses WHERE id = ANY(%s) AND level='recital'", (list(ranked),)):

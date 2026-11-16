@@ -57,6 +57,8 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .notice { color: var(--warn); border: 1px solid currentColor; border-left-width: 4px; border-radius: 8px;
+            padding: 8px 12px; font-size: 14px; overflow-wrap: anywhere; }
   .diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .diff div { white-space: pre-wrap; font-size: 14px; padding: 8px; border-radius: 6px; border: 1px solid var(--line); }
   .old { background: color-mix(in srgb, var(--bad) 8%, transparent); }
@@ -529,7 +531,8 @@ const docHref = (docId, clauseId, q) => `#doc/${docId}` + (clauseId ? `/c/${clau
 
 // health
 api("/health").then(h => $("#health").innerHTML =
-  `database <span class="ok">●</span> · embeddings <span class="${h.embeddings === "ok" ? "ok" : "warn"}">●</span>`)
+  h.embeddings === "ok" ? `database <span class="ok">●</span> · embeddings <span class="ok">●</span>`
+    : `database <span class="ok">●</span> · <span class="warn" title="The embedding service is not reachable, so search matches words only and finds nothing by meaning. On the server: docker compose ps embeddings; docker compose logs embeddings">meaning search offline ●</span>`)
   .catch(() => $("#health").innerHTML = `<span class="bad">API unreachable</span>`);
 
 // ── search: state, filters, explanations ──
@@ -905,7 +908,7 @@ function renderResults() {
       </summary>${g.map(([x, i]) => hitHtml(x, i, re, false)).join("")}</details>`;
     }).join("");
   }
-  $("#sresults").innerHTML = notes.map(n => `<p class="warn">${esc(n)}</p>`).join("") + body +
+  $("#sresults").innerHTML = notes.map(n => `<p class="notice">${esc(n)}</p>`).join("") + body +
     (results.length ? `<p class="meta"><mark>highlighted</mark> = your words or their forms, <mark class="ph">underlined</mark> = exact phrase.
      “Meaning” matches can use other words or another language.</p>` : "");
 }
