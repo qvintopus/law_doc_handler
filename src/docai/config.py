@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     max_fail_count: int = 5                 # then status=failed, no more automatic retries
     max_interval_days: int = 30             # adaptive recrawl ceiling
     log_level: str = "INFO"
+    public_url: str = "http://localhost:8000"   # base of viewer links handed to AI clients
     api_key: str | None = None              # when set, REST + MCP require it (Bearer or X-API-Key)
     # notices (all optional; without them notices are only logged in ops.notifications)
     notify_webhook: str | None = None       # Slack/Mattermost/Discord incoming webhook URL

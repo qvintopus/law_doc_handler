@@ -8,42 +8,51 @@
   :root {
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
     --accent: #2f5d8a; --accent-soft: #e7eef6; --ok: #2e7d4f; --warn: #a45d00; --bad: #b3261e;
+    --mark: #ffe58a; --mark-ink: #1d1d1b; --target: #fff4c2; --target-line: #d9a400;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --hdr: 54px;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe6; --muted: #9a9993; --line: #33322f;
-            --accent: #8db4dc; --accent-soft: #23303d; --ok: #6fc28f; --warn: #e0a54b; --bad: #ef7b72; }
+            --accent: #8db4dc; --accent-soft: #23303d; --ok: #6fc28f; --warn: #e0a54b; --bad: #ef7b72;
+            --mark: #6b5a12; --mark-ink: #fff6d6; --target: #3a3216; --target-line: #e0b93a; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line);
-           background: var(--panel); position: sticky; top: 0; z-index: 2; flex-wrap: wrap; }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 24px; padding: 10px 20px; border-bottom: 1px solid var(--line);
+           background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; min-height: var(--hdr); }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .02em; }
-  nav { display: flex; gap: 4px; flex-wrap: wrap; }
-  nav button { background: none; border: 0; padding: 6px 12px; border-radius: 6px; color: var(--muted);
+  nav#tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav#tabs button { background: none; border: 0; padding: 6px 12px; border-radius: 6px; color: var(--muted);
                font: inherit; cursor: pointer; }
-  nav button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  nav#tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   #health { margin-left: auto; font-size: 13px; color: var(--muted); }
   main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
-  section { display: none; } section.on { display: block; }
+  main.wide { max-width: none; padding: 0; }
+  main > section { display: none; } main > section.on { display: block; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   input, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
-                            border-radius: 6px; padding: 7px 10px; }
+                            border-radius: 6px; padding: 7px 10px; max-width: 100%; }
   input[type=search] { flex: 1 1 320px; }
   select { max-width: 220px; }
   textarea { width: 100%; font-family: var(--mono); font-size: 13px; }
   button.primary { background: var(--accent); color: var(--panel); border: 0; border-radius: 6px; padding: 8px 14px;
                    font: inherit; font-weight: 600; cursor: pointer; }
-  button.small { font: inherit; font-size: 13px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--line);
-                 background: var(--panel); color: var(--ink); cursor: pointer; }
+  .small, button.small { font: inherit; font-size: 13px; padding: 3px 9px; border-radius: 5px; border: 1px solid var(--line);
+                 background: var(--panel); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-block;
+                 white-space: nowrap; }
+  .small.main { background: var(--accent); color: var(--panel); border-color: var(--accent); font-weight: 600; }
+  .small[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
   .cite { font-weight: 600; color: var(--accent); cursor: pointer; }
   .ctx { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
-  .text { white-space: pre-wrap; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { color: var(--muted); font-size: 13px; }
   .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft);
          color: var(--accent); margin-right: 4px; }
+  mark { background: var(--mark); color: var(--mark-ink); border-radius: 2px; padding: 0 1px; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
@@ -53,11 +62,84 @@
   .old { background: color-mix(in srgb, var(--bad) 8%, transparent); }
   .new { background: color-mix(in srgb, var(--ok) 8%, transparent); }
   .scroll { overflow-x: auto; }
-  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink);
-           max-width: 820px; width: calc(100% - 32px); padding: 18px 20px; }
-  dialog::backdrop { background: rgb(0 0 0 / .35); }
   .empty { color: var(--muted); padding: 20px 0; }
-  @media (max-width: 640px) { .diff { grid-template-columns: 1fr; } header { gap: 10px; } }
+
+  /* search results */
+  .doc-group { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin: 14px 0; overflow: hidden; }
+  .doc-head { padding: 12px 16px; border-bottom: 1px solid var(--line);
+              background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel)); }
+  .doc-head .t { font-weight: 700; font-size: 16px; text-decoration: none; }
+  .doc-head .full { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin-top: 2px; }
+  .doc-head .row { margin-top: 6px; }
+  .jur { font-size: 12px; font-weight: 700; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; color: var(--accent); }
+  .hit { padding: 12px 16px; border-top: 1px solid var(--line); }
+  .doc-group > .hit:first-child, .doc-head + .hit { border-top: 0; }
+  .hit.lvl-recital { opacity: .78; }
+  .hit-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .lvl { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; color: var(--muted);
+         border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+  .path { font-weight: 700; font-size: 16px; text-decoration: none; }
+  .path:hover { text-decoration: underline; }
+  .hhead { font-weight: 600; }
+  .chip { font-size: 12px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.both { color: var(--ok); border-color: currentColor; }
+  .chip.keyword { color: var(--warn); border-color: currentColor; }
+  .rank { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .snippet { margin-top: 4px; max-height: 9.5em; overflow: hidden;
+             -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+  /* reader */
+  #reader { --rbar: 0px; }
+  .rhead { position: sticky; top: var(--hdr); z-index: 4; background: var(--panel); border-bottom: 1px solid var(--line);
+           padding: 10px 16px; }
+  .rhead .t { font-weight: 700; font-size: 16px; }
+  .rhead .full { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .rhead .row { margin-top: 6px; }
+  .matchbar { display: none; align-items: center; gap: 6px; font-size: 13px; padding: 2px 8px; border-radius: 6px;
+              background: var(--target); border: 1px solid var(--target-line); }
+  .matchbar.on { display: inline-flex; flex-wrap: wrap; }
+  .rgrid { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+  .rgrid.pdf { grid-template-columns: 250px minmax(0, 1fr) minmax(320px, 42%); }
+  #rtoc { position: sticky; top: calc(var(--hdr) + var(--rbar)); height: calc(100vh - var(--hdr) - var(--rbar));
+          overflow: auto; border-right: 1px solid var(--line); padding: 10px 8px 40px; font-size: 13px; background: var(--panel); }
+  #rtoc a { display: block; text-decoration: none; color: var(--ink); padding: 2px 6px; border-radius: 4px; }
+  #rtoc a:hover { background: var(--accent-soft); }
+  #rtoc a.cur { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  #rtoc a.hit-in { box-shadow: inset 3px 0 0 var(--target-line); }
+  #rtoc details > summary { list-style: none; cursor: pointer; }
+  #rtoc details > summary::-webkit-details-marker { display: none; }
+  #rtoc details > summary a { font-weight: 600; }
+  #rtoc details > summary a::before { content: "▸ "; color: var(--muted); }
+  #rtoc details[open] > summary a::before { content: "▾ "; }
+  #rtoc .tocin { padding-left: 12px; }
+  #rtext { padding: 18px 28px 50vh; max-width: 900px; min-width: 0; }
+  #rtext h2 { font-size: 18px; margin: 28px 0 8px; }
+  #rtext h3 { font-size: 16px; margin: 22px 0 6px; }
+  #rtext .sub { color: var(--muted); font-weight: 600; }
+  .cl, #rtext h2, #rtext h3 { padding: 2px 8px; border-left: 3px solid transparent; border-radius: 0 4px 4px 0;
+        scroll-margin-top: calc(var(--hdr) + var(--rbar) + 30px); }
+  .cl { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+  .cl .lbl { font-weight: 600; color: var(--muted); margin-right: 4px; }
+  .cl.recital { color: var(--muted); }
+  .in-art { border-left-color: color-mix(in srgb, var(--target-line) 45%, transparent) !important; }
+  .target { background: var(--target); border-left-color: var(--target-line) !important; }
+  .pg { font-size: 11px; color: var(--muted); float: right; margin-left: 8px; font-weight: 400; }
+  #rpdfwrap { position: sticky; top: calc(var(--hdr) + var(--rbar)); height: calc(100vh - var(--hdr) - var(--rbar));
+              border-left: 1px solid var(--line); display: none; flex-direction: column; background: var(--panel); }
+  .rgrid.pdf #rpdfwrap { display: flex; }
+  #rpdfwrap .bar { padding: 6px 10px; font-size: 13px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  #rpdf { flex: 1; width: 100%; border: 0; }
+  #rtocbtn { display: none; }
+  @media (max-width: 900px) {
+    .rgrid, .rgrid.pdf { grid-template-columns: minmax(0, 1fr); }
+    #rtoc { display: none; position: fixed; inset: var(--hdr) 0 0 0; height: auto; z-index: 6; border: 0; padding: 12px 16px; }
+    #rtoc.open { display: block; }
+    #rtocbtn { display: inline-block; }
+    #rtext { padding: 14px 16px 40vh; }
+    #rpdfwrap { position: static; height: 70vh; border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media (max-width: 640px) { .diff { grid-template-columns: 1fr; } header { gap: 10px; padding: 10px 16px; } }
 </style>
 </head>
 <body>
@@ -84,7 +166,22 @@
       <input id="swithin" placeholder="Within part, e.g. Chapter III" size="18">
       <button class="primary">Search</button>
     </form>
+    <div class="row meta" style="margin-top:8px">
+      <label><input type="checkbox" id="sgroup" checked> Group by document</label>
+      <label>Results <select id="slimit"><option>10</option><option selected>20</option><option>40</option></select></label>
+    </div>
     <div id="sresults"></div>
+  </section>
+
+  <section id="reader">
+    <div class="rhead" id="rhead"></div>
+    <div class="rgrid" id="rgrid">
+      <nav id="rtoc" aria-label="Contents"></nav>
+      <article id="rtext"></article>
+      <aside id="rpdfwrap"><div class="bar"><b>Official PDF</b> <span id="rpdfpage" class="meta"></span>
+        <a id="rpdfopen" class="small" target="_blank" rel="noopener" style="margin-left:auto">Open ↗</a>
+        <button class="small" id="rpdfclose">Close</button></div><iframe id="rpdf" title="Official PDF"></iframe></aside>
+    </div>
   </section>
 
   <section id="docs"><div class="scroll"><table id="dtable"></table></div></section>
@@ -115,21 +212,24 @@
     <div id="lout"></div>
   </section>
 </main>
-<dialog id="dlg"><div id="dlgbody"></div><div class="row" style="justify-content:flex-end;margin-top:12px">
-  <button class="small" onclick="dlg.close()">Close</button></div></dialog>
 
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = d => d ? new Date(d).toLocaleString() : "";
+const fmtDate = d => d ? new Date(d).toLocaleDateString() : "";
 function storedKey() { try { return localStorage.getItem("docai-key") || ""; } catch { return ""; } }
+function keyCookie(k) {   // lets plain links and iframes (file previews) carry the key too
+  if (k) document.cookie = `docai_key=${encodeURIComponent(k)}; path=/; SameSite=Strict`;
+}
+keyCookie(storedKey());
 async function api(path, opts = {}, retried = false) {
   const headers = {"content-type": "application/json"};
   if (storedKey()) headers["X-API-Key"] = storedKey();
   const r = await fetch(path, {headers, ...opts});
   if (r.status === 401 && !retried) {               // server has DOCAI_API_KEY set: ask once, remember per browser
     const k = prompt("API key for this docai server:");
-    if (k) { try { localStorage.setItem("docai-key", k); } catch {} return api(path, opts, true); }
+    if (k) { try { localStorage.setItem("docai-key", k); } catch {} keyCookie(k); return api(path, opts, true); }
   }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.json();
@@ -139,27 +239,90 @@ function table(el, rows, cols) {
   el.innerHTML = `<tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr>` +
     rows.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("");
 }
+const ext = (href, label, title = "") => href ? `<a class="small" target="_blank" rel="noopener" href="${esc(href)}"${title ? ` title="${esc(title)}"` : ""}>${label}</a>` : "";
+const noHash = u => u ? u.split("#")[0] : u;
+const fileLabel = s => s.kind === "uploaded" ? `Uploaded file${s.uploaded_file ? ": " + esc(s.uploaded_file) : ""}` : "Snapshot";
+const fileTitle = s => s.kind === "uploaded" ? "The file as uploaded" : `The page as fetched${s.fetched_at ? " on " + fmtDate(s.fetched_at) : ""}`;
+// Online ↗ · PDF (p. N) · Snapshot / Uploaded file
+function sourceLinks(src, {page = null, online = null} = {}) {
+  if (!src) return "";
+  const pdf = src.pdf_file_url ? src.pdf_file_url + (page ? `#page=${page}` : "") : null;
+  const filePdfOnly = src.file_type === "pdf" && src.pdf_file_url;        // uploaded/fetched PDF is the file itself
+  return [ext(online || src.online_url, "Online ↗", "The official page"),
+          ext(pdf, (filePdfOnly && src.kind === "uploaded" ? fileLabel(src) + " (PDF)" : page ? `PDF p. ${page}` : "Official PDF"),
+              "Stored PDF"),
+          filePdfOnly ? "" : ext(src.file_url, fileLabel(src), fileTitle(src))].join(" ");
+}
 
-// tabs
+// ── query-term highlighting (mirrors search._stem: crude prefix stems, any language) ──
+const STOP = new Set(`a an and any are as at be by can do does for from has have how i if in into is it its may must
+no not of on or shall should that the their them there these this those to under use used using was what when
+where which who whom why will with within without would un vai ir kas ka kā par uz ar no līdz pie lai bet arī
+šā šo tā tās tie to tikai drīkst var jā nav и в во не что как на с со по к ко у о об от до за для из или же ли
+бы это то такой кто какие какой нужно ли`.split(/\s+/));
+const stem = w => { const n = w.length; return n >= 8 ? w.slice(0, -3) : n >= 6 ? w.slice(0, -2) : n >= 5 ? w.slice(0, -1) : w; };
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function termRegex(q) {
+  const words = [...new Set((String(q || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+    .filter(w => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w)).map(w => w.length >= 5 ? stem(w) : w))];
+  if (!words.length) return null;
+  words.sort((a, b) => b.length - a.length);
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(reEsc).join("|")})[\\p{L}\\p{N}]*`, "giu");
+}
+function hl(text, re) {
+  text = String(text ?? "");
+  if (!re) return esc(text);
+  let out = "", last = 0;
+  for (const m of text.matchAll(re)) { out += esc(text.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`; last = m.index + m[0].length; }
+  return out + esc(text.slice(last));
+}
+
+// ── routing: #search, #docs …, #doc/{id}, #doc/{id}/c/{clause}?q=… ──
+const TABS = ["search", "docs", "crawl", "changes", "drafts", "listing"];
 const loaders = {};
+function show(id) {
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("on", s.id === id));
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
+  document.querySelector("main").classList.toggle("wide", id === "reader");
+}
+function route() {
+  const h = location.hash.slice(1);
+  const m = h.match(/^doc\/(\d+)(?:\/c\/(\d+))?(?:\?(.*))?$/);
+  if (m) {
+    show("reader");
+    openReader(+m[1], m[2] ? +m[2] : null, new URLSearchParams(m[3] || "").get("q") || "")
+      .catch(err => { $("#rtext").innerHTML = `<p class="bad">${esc(err.message)}</p>`; });
+    return;
+  }
+  const tab = TABS.includes(h) ? h : "search";
+  show(tab);
+  loaders[tab]?.();
+}
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll("main section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
-  loaders[b.dataset.tab]?.();
+  if (location.hash === "#" + b.dataset.tab) route(); else location.hash = b.dataset.tab;
 });
+window.addEventListener("hashchange", route);
+const docHref = (docId, clauseId, q) => `#doc/${docId}` + (clauseId ? `/c/${clauseId}` : "") + (q ? `?q=${encodeURIComponent(q)}` : "");
 
 // health + sources
 api("/health").then(h => $("#health").innerHTML =
   `database <span class="ok">●</span> · embeddings <span class="${h.embeddings === "ok" ? "ok" : "warn"}">●</span>`)
   .catch(() => $("#health").innerHTML = `<span class="bad">API unreachable</span>`);
-let documents = [];
 api("/documents", {method: "POST", body: "{}"}).then(d => {
-  documents = d;
   [...new Set(d.map(x => x.source_id))].forEach(s => $("#ssource").insertAdjacentHTML("beforeend",
     `<option value="${esc(s)}">${esc(d.find(x => x.source_id === s).short_title || s)}</option>`));
-});
+}).catch(() => {});
 
-// search
+// ── search ──
+const LEVEL = {article: "Article", paragraph: "Paragraph", point: "Point", recital: "Recital", annex: "Annex",
+               chunk: "Passage", chapter: "Chapter", section: "Section", part: "Part", title: "Title"};
+const BY = {both: "Exact words + meaning", keyword: "Exact words", meaning: "Meaning"};
+let lastSearch = {q: "", results: []};
+function hitsByDoc() {
+  const m = {};
+  lastSearch.results.forEach(x => (m[x.doc_id] ||= []).push(x.clause_id));
+  return m;
+}
 $("#sform").onsubmit = async e => {
   e.preventDefault();
   const q = $("#q").value.trim(); if (!q) return;
@@ -169,41 +332,304 @@ $("#sform").onsubmit = async e => {
   if ($("#swithin").value.trim()) scope.within = [{source_id: $("#ssource").value || null, path: $("#swithin").value.trim()}];
   $("#sresults").innerHTML = `<p class="meta">Searching…</p>`;
   try {
-    const r = await api("/search", {method: "POST", body: JSON.stringify({query: q, scope, mode: $("#smode").value, limit: 10})});
-    $("#sresults").innerHTML = (r.notes || []).map(n => `<p class="warn">${esc(n)}</p>`).join("") +
-      (r.results.length ? r.results.map(x => `<div class="card">
-        <div><span class="cite" data-id="${x.clause_id}">${esc(x.citation)}</span> <span class="tag">${esc(x.language)}</span></div>
-        ${x.context ? `<div class="ctx">${esc(x.context)}</div>` : ""}
-        <div class="text">${esc(x.text)}</div></div>`).join("") : `<p class="empty">No results.</p>`) +
-      `<p class="meta">${r.count} results · ${r.ms} ms</p>`;
+    const r = await api("/search", {method: "POST", body: JSON.stringify(
+      {query: q, scope, mode: $("#smode").value, limit: +$("#slimit").value})});
+    lastSearch = {q, results: r.results, notes: r.notes, count: r.count, ms: r.ms};
+    renderResults();
   } catch (err) { $("#sresults").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
 };
-document.addEventListener("click", async e => {
-  const c = e.target.closest(".cite"); if (!c) return;
-  const x = await api(`/clauses/${c.dataset.id}/context`);
-  const anc = x.ancestors.map(a => esc([a.label, a.heading].filter(Boolean).join(" "))).join(" › ");
-  $("#dlgbody").innerHTML = `<p class="ctx">${anc}</p><h3>${esc(x.clause.path)}${x.clause.page_start ? ` · p. ${x.clause.page_start}` : ""}</h3>
-    <div class="text">${esc(x.clause.full_text)}</div>
-    ${x.definitions_used.length ? `<h4>Defined terms used</h4>` + x.definitions_used.map(d =>
-      `<p><b>${esc(d.term)}</b> (${esc(d.path)}): ${esc(d.text)}</p>`).join("") : ""}
-    <p class="meta">clause id ${x.clause.id} — use it in "Cited clause ids" when drafting.</p>`;
-  dlg.showModal();
+$("#sgroup").onchange = () => lastSearch.q && renderResults();
+
+function hitHtml(x, i, re, withDoc) {
+  const by = x.matched_by.length > 1 ? "both" : (x.matched_by[0] || "meaning");
+  const href = docHref(x.doc_id, x.clause_id, lastSearch.q);
+  const src = {...x.source, file_type: null, pdf_file_url: x.source.pdf_page_url && noHash(x.source.pdf_page_url)};
+  return `<div class="hit lvl-${esc(x.level)}">
+    ${withDoc ? `<div class="meta"><span class="jur">${esc(x.jurisdiction)}</span> <b>${esc(x.short_title || x.source_id)}</b>
+      · ${esc(x.language)} · ${esc(x.doc_type)}</div>` : ""}
+    <div class="hit-top"><span class="lvl">${esc(LEVEL[x.level] || x.level)}</span>
+      <a class="path" href="${href}" title="Open the whole document at this clause">${esc(x.path)}</a>
+      ${x.heading ? `<span class="hhead">${esc(x.heading)}</span>` : ""}
+      <span class="chip ${by}" title="Why it matched">${BY[by]}</span>
+      ${x.page_start ? `<span class="meta">p. ${x.page_start}${x.page_end && x.page_end !== x.page_start ? "–" + x.page_end : ""}</span>` : ""}
+      <span class="rank" title="Rank in results">#${i + 1}</span></div>
+    ${x.context ? `<div class="ctx">${esc(x.context)}</div>` : ""}
+    <div class="text snippet">${hl(snippetFrom(x.text, re), re)}</div>
+    <div class="actions"><a class="small main" href="${href}">Open in document</a>
+      ${sourceLinks(src, {page: x.page_start, online: x.source.online_url})}
+      <button class="small" data-copy="${i}" title="Citation with its link">Copy citation</button></div></div>`;
+}
+// long clauses: start the snippet at the line holding the first highlighted word, so the reason is visible
+function snippetFrom(text, re) {
+  const m = re && String(text).matchAll(re).next().value;
+  if (!m || m.index < 220) return text;
+  const start = Math.max(text.lastIndexOf("\n", m.index) + 1, m.index - 140);
+  return "… " + text.slice(start);
+}
+function renderResults() {
+  const {q, results, notes = [], count, ms} = lastSearch;
+  const re = termRegex(q);
+  let body;
+  if (!results.length) body = `<p class="empty">No results.</p>`;
+  else if (!$("#sgroup").checked) body = `<div class="doc-group">${results.map((x, i) => hitHtml(x, i, re, true)).join("")}</div>`;
+  else {
+    const groups = new Map();
+    results.forEach((x, i) => { if (!groups.has(x.doc_id)) groups.set(x.doc_id, []); groups.get(x.doc_id).push([x, i]); });
+    body = [...groups.values()].map(g => {
+      const d = g[0][0];
+      const src = {...d.source, file_type: null, online_url: noHash(d.source.online_url),
+                   pdf_file_url: d.source.pdf_page_url && noHash(d.source.pdf_page_url)};
+      return `<div class="doc-group"><div class="doc-head">
+        <div class="row" style="margin:0"><span class="jur">${esc(d.jurisdiction)}</span>
+          <a class="t" href="${docHref(d.doc_id, null, q)}" title="Read the whole document">${esc(d.short_title || d.source_id)}</a>
+          <span class="tag">${esc(d.language)}</span><span class="tag">${esc(d.doc_type)}</span>
+          <span class="meta">${g.length} match${g.length > 1 ? "es" : ""}</span></div>
+        ${d.doc_title && d.doc_title !== d.short_title ? `<div class="full">${esc(d.doc_title.slice(0, 220))}</div>` : ""}
+        <div class="row">${sourceLinks(src)}</div>
+      </div>${g.map(([x, i]) => hitHtml(x, i, re, false)).join("")}</div>`;
+    }).join("");
+  }
+  $("#sresults").innerHTML = notes.map(n => `<p class="warn">${esc(n)}</p>`).join("") + body +
+    `<p class="meta">${count} results · ${ms} ms · <mark>highlighted</mark> = your words or their word forms.
+     “Meaning” matches can use other words or another language.</p>`;
+}
+$("#sresults").addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy]"); if (!b) return;
+  const x = lastSearch.results[+b.dataset.copy];
+  const link = x.source.online_url || (x.source.file_url && location.origin + x.source.file_url) || x.viewer_url;
+  const txt = `${x.citation} — ${link}`;
+  try { await navigator.clipboard.writeText(txt); b.textContent = "Copied"; } catch { prompt("Copy:", txt); }
+  setTimeout(() => b.textContent = "Copy citation", 1500);
 });
 
-// documents
+// any clause reference elsewhere (listing check, templates) → open it in the reader
+document.addEventListener("click", async e => {
+  const c = e.target.closest(".cite[data-id]"); if (!c) return;
+  const x = await api(`/clauses/${c.dataset.id}/context`);
+  location.hash = docHref(x.clause.doc_id, x.clause.id);
+});
+
+// ── reader ──
+const readerCache = new Map();
+const CONTAINERS = new Set(["title", "part", "chapter", "section", "subsection", "recitals"]);
+const BLOCKS = new Set(["article", "annex"]);
+const TOC_LEVELS = new Set([...CONTAINERS, ...BLOCKS]);
+let R = null;           // current reader state
+let observer = null;
+
+async function openReader(docId, clauseId, q) {
+  if (!R || R.docId !== docId || R.q !== q) {
+    let v = readerCache.get(docId);
+    if (!v) {
+      R = null;
+      $("#rhead").innerHTML = ""; $("#rtoc").innerHTML = "";
+      $("#rtext").innerHTML = `<p class="meta">Loading document…</p>`;
+      v = await api(`/documents/${docId}/reader`);
+      readerCache.set(docId, v);
+    }
+    renderReader(docId, v, q);
+  }
+  focusClause(clauseId);
+}
+
+function renderReader(docId, v, q) {
+  const cl = v.clauses, byId = new Map(), idx = new Map();
+  cl.forEach((c, i) => { byId.set(c.id, c); idx.set(c.id, i); });
+  const end = i => { const d = cl[i].depth; let j = i + 1; while (j < cl.length && cl[j].depth > d) j++; return j; };  // exclusive
+  const blockOf = c => { let x = c; while (x && !BLOCKS.has(x.level) && x.level !== "recital") x = byId.get(x.parent_id); return x; };
+  const tocOf = c => { let x = c; while (x && !TOC_LEVELS.has(x.level)) x = byId.get(x.parent_id); return x; };
+  const hits = (hitsByDoc()[docId] || []).filter(id => byId.has(id)).sort((a, b) => idx.get(a) - idx.get(b));
+  R = {docId, v, q, re: termRegex(q), byId, idx, end, blockOf, tocOf, hits, cur: null, target: null, pdfPage: null, quietUntil: 0};
+  const d = v.document, s = v.source || {};
+
+  // header: what this is, where it came from, other languages, match navigation
+  const ver = [d.valid_from && `valid from ${esc(d.valid_from)}`, s.consolidated_date && `consolidated text of ${esc(s.consolidated_date)}`,
+               d.valid_to && `<span class="warn">superseded ${esc(d.valid_to)}</span>`, d.version_label && esc(d.version_label)]
+              .filter(Boolean).join(" · ");
+  const langs = [{doc_id: d.id, language: d.language}, ...v.parallel];
+  const fileLink = s.file_url && !(s.file_type === "pdf" && s.pdf_file_url) ? ext(s.file_url, fileLabel(s), fileTitle(s)) : "";
+  $("#rhead").innerHTML = `
+    <div class="row" style="margin:0"><button class="small" id="rtocbtn">☰ Contents</button>
+      <span class="jur">${esc(d.jurisdiction)}</span><span class="t">${esc(d.short_title || d.source_id)}</span>
+      ${langs.length > 1 ? `<select id="rlang" aria-label="Language">${langs.map(l =>
+        `<option value="${l.doc_id}"${l.doc_id === d.id ? " selected" : ""}>${esc(l.language.toUpperCase())}</option>`).join("")}</select>`
+        : `<span class="tag">${esc(d.language)}</span>`}
+      <span class="tag">${esc(d.doc_type)}</span><span class="meta">${ver}</span></div>
+    ${d.title !== d.short_title ? `<div class="full">${esc((d.title || "").slice(0, 300))}</div>` : ""}
+    <div class="row">
+      <a class="small" id="ronline" target="_blank" rel="noopener" title="The official page, at this part when the site allows"
+         href="${esc(s.online_url || "")}"${s.online_url ? "" : " hidden"}>Online ↗</a>
+      ${s.pdf_file_url ? `<button class="small" id="rpdfbtn" aria-pressed="false">${s.kind === "uploaded" && s.file_type === "pdf"
+          ? fileLabel(s) + " (PDF)" : "Official PDF"}</button>` : ""}
+      ${fileLink}
+      <button class="small" id="rcopy" title="Link to this place in the reader">Copy link</button>
+      <span class="matchbar" id="rmatch"><button class="small" id="rprev" aria-label="Previous match">◀</button>
+        <span id="rmatchtxt"></span><button class="small" id="rnext" aria-label="Next match">▶</button>
+        <a href="#search" class="small">Back to results</a></span>
+      ${q ? `<span class="meta">highlighting <mark>${esc(q)}</mark></span>` : ""}
+    </div>`;
+  document.getElementById("reader").style.setProperty("--rbar", $("#rhead").offsetHeight + "px");
+  $("#rlang")?.addEventListener("change", async e => {
+    const other = +e.target.value, at = R.target || R.cur;
+    const path = at ? byId.get(at)?.path : null;
+    const r = path ? await api(`/documents/${other}/clause?path=${encodeURIComponent(path)}`).catch(() => ({})) : {};
+    location.hash = docHref(other, r.clause_id, q);
+  });
+  $("#rcopy").onclick = async () => {
+    const u = location.href;
+    try { await navigator.clipboard.writeText(u); $("#rcopy").textContent = "Copied"; } catch { prompt("Copy:", u); }
+    setTimeout(() => $("#rcopy").textContent = "Copy link", 1500);
+  };
+  $("#rtocbtn").onclick = () => $("#rtoc").classList.toggle("open");
+  $("#rpdfbtn")?.addEventListener("click", () => togglePdf());
+  $("#rprev").onclick = () => stepMatch(-1);
+  $("#rnext").onclick = () => stepMatch(1);
+
+  // table of contents (containers collapse; articles and annexes are links; parts with a match are marked)
+  const hitBlocks = new Set(hits.map(h => tocOf(byId.get(h))?.id));
+  let toc = "", stack = [];
+  for (const c of cl) {
+    if (!TOC_LEVELS.has(c.level)) continue;
+    while (stack.length && stack.at(-1) >= c.depth) { toc += "</div></details>"; stack.pop(); }
+    const label = esc([c.label, c.heading].filter(Boolean).join(" ") || c.path);
+    const a = `<a href="${docHref(docId, c.id, q)}" data-toc="${c.id}"${hitBlocks.has(c.id) ? ` class="hit-in" title="Contains a search match"` : ""}>${label}</a>`;
+    if (CONTAINERS.has(c.level) && c.level !== "recitals") { toc += `<details><summary>${a}</summary><div class="tocin">`; stack.push(c.depth); }
+    else toc += a;
+  }
+  toc += "</div></details>".repeat(stack.length);
+  $("#rtoc").innerHTML = toc || `<p class="meta">No parts.</p>`;
+  $("#rtoc").onclick = e => { if (e.target.closest("a")) $("#rtoc").classList.remove("open"); };
+
+  // full text, in document order
+  const re = R.re, parts = [];
+  for (const c of cl) {
+    const t = c.text ? hl(c.text, re) : "";
+    if (CONTAINERS.has(c.level)) {
+      parts.push(`<h2 id="c${c.id}">${esc(c.label || (c.heading ? "" : c.path))}${c.heading ? ` <span class="sub">${hl(c.heading, re)}</span>` : ""}</h2>`
+                 + (t ? `<div class="cl" data-c="${c.id}">${t}</div>` : ""));
+    } else if (BLOCKS.has(c.level)) {
+      const pg = c.page_start ? `<span class="pg">p. ${c.page_start}</span>` : "";
+      parts.push(`<h3 id="c${c.id}">${pg}${esc(c.label || c.path)}${c.heading ? ` <span class="sub">— ${hl(c.heading, re)}</span>` : ""}</h3>`
+                 + (t ? `<div class="cl" data-c="${c.id}">${t}</div>` : ""));
+    } else {
+      const blk = blockOf(c);
+      const ind = Math.min(4, Math.max(0, c.depth - (blk ? blk.depth : 0) - 1 - (c.level === "paragraph" ? 1 : 0)));
+      const lbl = c.level !== "chunk" && c.label ? `<span class="lbl">${esc(c.label)}</span>` : "";
+      parts.push(`<div class="cl${c.level === "recital" ? " recital" : ""}" id="c${c.id}"${ind ? ` style="margin-left:${ind * 1.6}em"` : ""}>${lbl}${t}</div>`);
+    }
+  }
+  $("#rtext").innerHTML = parts.join("");
+
+  // reading position → TOC, "Online ↗" anchor, PDF page
+  observer?.disconnect();
+  const visible = new Set();
+  observer = new IntersectionObserver(entries => {
+    for (const en of entries) { const id = +en.target.id.slice(1); en.isIntersecting ? visible.add(id) : visible.delete(id); }
+    if (!visible.size || Date.now() < R.quietUntil) return;
+    let best = null; for (const id of visible) if (best === null || idx.get(id) < idx.get(best)) best = id;
+    setCurrent(best);
+  }, {rootMargin: "-42% 0px -52% 0px"});
+  $("#rtext").querySelectorAll("[id^=c]").forEach(el => observer.observe(el));
+  $("#rgrid").classList.remove("pdf");
+}
+
+function setCurrent(id) {
+  if (!R || R.cur === id) return;
+  R.cur = id;
+  const c = R.byId.get(id); if (!c) return;
+  const t = R.tocOf(c);
+  $("#rtoc a.cur")?.classList.remove("cur");
+  const a = t && $(`#rtoc a[data-toc="${t.id}"]`);
+  if (a) {
+    a.classList.add("cur");
+    for (let p = a.parentElement; p && p.id !== "rtoc"; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
+    const box = $("#rtoc"), r = a.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - b.height / 3;
+  }
+  const s = R.v.source || {};
+  if (s.online_url) {     // the official page at the nearest part the site has an anchor for
+    let x = c; while (x && !x.anchor) x = R.byId.get(x.parent_id);
+    $("#ronline").href = noHash(s.online_url) + (x ? "#" + x.anchor : "");
+  }
+  let p = c; while (p && !p.page_start) p = R.byId.get(p.parent_id);
+  if (p) showPdfPage(p.page_start);
+}
+
+function focusClause(clauseId) {
+  document.querySelectorAll("#rtext .target, #rtext .in-art").forEach(el => el.classList.remove("target", "in-art"));
+  R.target = clauseId;
+  updateMatchBar();
+  const c = clauseId && R.byId.get(clauseId);
+  if (!c) { window.scrollTo(0, 0); return; }
+  const cl = R.v.clauses, i = R.idx.get(c.id);
+  const mark = (from, to, cls) => {
+    for (let j = from; j < to; j++) {
+      document.getElementById("c" + cl[j].id)?.classList.add(cls);
+      document.querySelector(`#rtext [data-c="${cl[j].id}"]`)?.classList.add(cls);
+    }
+  };
+  const blk = R.blockOf(c);
+  if (blk && blk.id !== c.id) { const bi = R.idx.get(blk.id); mark(bi, R.end(bi), "in-art"); }   // the article around it
+  mark(i, CONTAINERS.has(c.level) ? i + 1 : R.end(i), "target");                                // the match (+ its points)
+  const el = document.getElementById("c" + c.id);
+  R.quietUntil = Date.now() + 700;
+  requestAnimationFrame(() => { el?.scrollIntoView({block: "center"}); R.cur = null; setCurrent(c.id); });
+}
+
+function updateMatchBar() {
+  const n = R.hits.length, i = R.hits.indexOf(R.target);
+  $("#rmatch").classList.toggle("on", n > 0);
+  $("#rmatchtxt").textContent = i >= 0 ? `Match ${i + 1} of ${n} in this document` : `${n} match${n > 1 ? "es" : ""} in this document`;
+}
+function stepMatch(dir) {
+  const n = R.hits.length; if (!n) return;
+  let i = R.hits.indexOf(R.target);
+  if (i < 0) {   // from the reading position to the nearest match in that direction
+    const at = R.idx.get(R.cur) ?? 0;
+    i = dir > 0 ? R.hits.findIndex(h => R.idx.get(h) > at) : R.hits.findLastIndex(h => R.idx.get(h) < at);
+    if (i < 0) i = dir > 0 ? 0 : n - 1;
+  } else i = (i + dir + n) % n;
+  location.hash = docHref(R.docId, R.hits[i], R.q);
+}
+
+function togglePdf(force) {
+  const on = force ?? !$("#rgrid").classList.contains("pdf");
+  $("#rgrid").classList.toggle("pdf", on);
+  $("#rpdfbtn")?.setAttribute("aria-pressed", on);
+  if (on) {
+    R.pdfPage = null;
+    let c = R.byId.get(R.cur); while (c && !c.page_start) c = R.byId.get(c.parent_id);
+    showPdfPage(c?.page_start || 1, true);
+  }
+}
+$("#rpdfclose").onclick = () => togglePdf(false);
+let pdfTimer = null;
+function showPdfPage(page, now = false) {
+  const s = R?.v.source || {};
+  if (!s.pdf_file_url || !$("#rgrid").classList.contains("pdf") || R.pdfPage === page) return;
+  clearTimeout(pdfTimer);
+  pdfTimer = setTimeout(() => {
+    R.pdfPage = page;
+    const u = `${s.pdf_file_url}#page=${page}`;
+    $("#rpdf").src = u; $("#rpdfopen").href = u; $("#rpdfpage").textContent = `page ${page}`;
+  }, now ? 0 : 400);
+}
+
+// ── documents ──
 loaders.docs = async () => {
   const d = await api("/documents", {method: "POST", body: "{}"});
   table($("#dtable"), d, [
-    ["Source", r => `<b>${esc(r.short_title || r.source_id)}</b><div class="meta">${esc(r.source_id)}</div>`],
-    ["Title", r => esc(r.title).slice(0, 140)],
+    ["Source", r => `<a href="${docHref(r.id)}" title="Read"><b>${esc(r.short_title || r.source_id)}</b></a><div class="meta">${esc(r.source_id)}</div>`],
+    ["Title", r => `<a href="${docHref(r.id)}" style="color:inherit;text-decoration:none">${esc((r.title || "").slice(0, 140))}</a>`],
     ["Lang", r => esc(r.language)], ["Type", r => esc(r.doc_type)],
     ["Clauses", r => `${r.clauses}<div class="meta">${r.embedded} embedded</div>`],
     ["Pages", r => r.page_count || "–"],
-    ["Valid from", r => esc(r.valid_from || "—")],
+    ["Valid from", r => esc(r.valid_from || "—") + (r.source?.consolidated_date ? `<div class="meta">consolidated ${esc(r.source.consolidated_date)}</div>` : "")],
+    ["Source", r => `<div class="row">${sourceLinks(r.source)}</div>`],
     ["Tags", r => (r.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join("")]]);
 };
 
-// crawl
+// ── crawl ──
 loaders.crawl = async () => {
   const s = await api("/crawl/status");
   table($("#ctable"), s.sources, [
@@ -215,18 +641,21 @@ loaders.crawl = async () => {
     ["New changes", r => r.new_changes ? `<span class="warn">${r.new_changes}</span>` : "0"],
     ["Next fetch", r => fmt(r.next_fetch)]]);
   $("#cproblems").innerHTML = s.problems.length ? s.problems.map(p => `<div class="card"><b>${esc(p.source_id)}</b>
-    <span class="bad">${esc(p.status)}</span> ${esc(p.http_status || "")}<div class="meta">${esc(p.url)}</div>
+    <span class="bad">${esc(p.status)}</span> ${esc(p.http_status || "")}
+    <div class="meta">${/^https?:/.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : esc(p.url)}</div>
     <div>${esc(p.last_error || "")}</div></div>`).join("") : `<p class="empty">No failed or blocked URLs.</p>`;
 };
 
-// changes
+// ── changes ──
 loaders.changes = async () => {
   const st = $("#chstatus").value;
   const rows = await api(`/changes${st ? `?review_status=${st}` : "?review_status="}`);
   $("#chlist").innerHTML = rows.length ? rows.map(c => `<div class="card">
     <b>${esc(c.source_id)}</b> <span class="tag">${esc(c.language)}</span> <span class="meta">${fmt(c.detected_at)} · ${esc(c.review_status)}</span>
     <div class="meta">${c.changed} changed · ${c.added} added · ${c.removed} removed</div>
-    <div class="row" style="margin-top:6px"><button class="small" data-diff="${c.id}">Show diff</button>
+    <div class="row" style="margin-top:6px"><button class="small" data-diff="${c.id}" data-newdoc="${c.new_document_id || ""}"
+      data-olddoc="${c.old_document_id || ""}">Show diff</button>
+      ${c.new_document_id ? `<a class="small" href="${docHref(c.new_document_id)}">Open new version</a>` : ""}
       <button class="small" data-mark="${c.id}" data-st="accepted">Accept</button>
       <button class="small" data-mark="${c.id}" data-st="ignored">Ignore</button></div>
     <div id="diff${c.id}"></div></div>`).join("") : `<p class="empty">No changes to review.</p>`;
@@ -236,13 +665,21 @@ $("#chlist").addEventListener("click", async e => {
   const d = e.target.dataset;
   if (d.diff) {
     const x = await api(`/changes/${d.diff}`);
-    $(`#diff${d.diff}`).innerHTML = x.items.map(i => `<h4>${esc(i.kind)} · ${esc(i.path)}</h4>
-      <div class="diff"><div class="old">${esc(i.old || "—")}</div><div class="new">${esc(i.new || "—")}</div></div>`).join("");
+    $(`#diff${d.diff}`).innerHTML = x.items.map(i => {
+      const doc = i.kind === "removed" ? d.olddoc : d.newdoc;
+      return `<h4>${esc(i.kind)} · ${doc ? `<a href="#" data-doc="${esc(doc)}" data-path="${esc(i.path)}" title="Open in document">${esc(i.path)}</a>` : esc(i.path)}</h4>
+      <div class="diff"><div class="old">${esc(i.old || "—")}</div><div class="new">${esc(i.new || "—")}</div></div>`;
+    }).join("");
+  }
+  if (d.doc) {
+    e.preventDefault();
+    const r = await api(`/documents/${d.doc}/clause?path=${encodeURIComponent(d.path)}`);
+    location.hash = docHref(+d.doc, r.clause_id);
   }
   if (d.mark) { await api(`/changes/${d.mark}/${d.st}`, {method: "POST"}); loaders.changes(); }
 });
 
-// listing check
+// ── listing check ──
 $("#lform").onsubmit = async e => {
   e.preventDefault();
   const title = $("#ltitle").value.trim(); if (!title) return;
@@ -253,13 +690,13 @@ $("#lform").onsubmit = async e => {
     $("#lout").innerHTML = `<div class="card"><h3 class="${cls}">Verdict: ${esc(r.verdict.replaceAll("_", " "))}</h3>
       ${r.note ? `<p class="meta">${esc(r.note)}</p>` : ""}
       ${r.rules.map(x => `<p><b>${esc(x.name)}</b> (${esc(x.verdict)}) — matched: ${x.matched_terms.map(esc).join(", ")}<br>
-        <span class="meta">${esc(x.note || "")}</span>${x.legal_basis.map(b => `<br><span class="cite" data-id="${b.clause_id}">${esc(b.citation)}</span>`).join("")}</p>`).join("")}
-      <h4>Related clauses</h4>${r.related_clauses.map(c => `<p><span class="cite" data-id="${c.clause_id}">${esc(c.citation)}</span><br>
+        <span class="meta">${esc(x.note || "")}</span>${x.legal_basis.map(b => `<br><span class="cite" data-id="${b.clause_id}" title="Open in document">${esc(b.citation)}</span>`).join("")}</p>`).join("")}
+      <h4>Related clauses</h4>${r.related_clauses.map(c => `<p><span class="cite" data-id="${c.clause_id}" title="Open in document">${esc(c.citation)}</span><br>
         <span class="meta">${esc(c.text.slice(0, 240))}…</span></p>`).join("")}</div>`;
   } catch (err) { $("#lout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
 };
 
-// drafting
+// ── drafting ──
 let templates = [];
 loaders.drafts = async () => {
   templates = await api("/templates");
@@ -269,12 +706,13 @@ loaders.drafts = async () => {
   table($("#gtable"), g, [["#", r => r.id], ["Template", r => esc(r.template_id) + ` v${r.template_version}`],
     ["Status", r => `<span class="${r.status === "needs_review" ? "warn" : ""}">${esc(r.status)}</span>`],
     ["Created", r => `${fmt(r.created_at)}<div class="meta">${esc(r.created_by)}</div>`],
-    ["Files", r => [r.docx_ref && `<a href="/files/${esc(r.docx_ref)}">DOCX</a>`, r.pdf_ref && `<a href="/files/${esc(r.pdf_ref)}">PDF</a>`].filter(Boolean).join(" · ")]]);
+    ["Files", r => [r.docx_ref && `<a href="/files/${esc(r.docx_ref)}?download=1">DOCX</a>`,
+                    r.pdf_ref && `<a href="/files/${esc(r.pdf_ref)}" target="_blank" rel="noopener">PDF</a>`].filter(Boolean).join(" · ")]]);
 };
 async function showTemplate() {
   const t = await api(`/templates/${encodeURIComponent($("#tsel").value)}`);
   $("#tinfo").innerHTML = `<div class="card"><div class="text">${esc(t.instructions || "")}</div>
-    <h4>Legal basis (current text)</h4>${t.legal_basis.map(l => `<p><b>${esc(l.citation)}</b><br>${esc(l.text).slice(0, 400)}…</p>`).join("")}</div>`;
+    <h4>Legal basis (current text)</h4>${t.legal_basis.map(l => `<p><span class="cite" data-id="${l.clause_id}" title="Open in document">${esc(l.citation)}</span><br>${esc(l.text).slice(0, 400)}…</p>`).join("")}</div>`;
   const skeleton = {};
   for (const [k, v] of Object.entries(t.variables_schema.properties || {}))
     skeleton[k] = v.type === "array" ? [Object.fromEntries(Object.keys(v.items?.properties || {}).map(p => [p, ""]))] : "";
@@ -288,11 +726,13 @@ $("#trender").onclick = async () => {
     const r = await api(`/templates/${encodeURIComponent($("#tsel").value)}/render`,
                         {method: "POST", body: JSON.stringify({values, cited_clause_ids: cited})});
     $("#tout").innerHTML = `<div class="card ok">Draft #${r.id} created —
-      <a href="${esc(r.docx)}">DOCX</a>${r.pdf ? ` · <a href="${esc(r.pdf)}">PDF</a>` : ""}
+      <a href="${esc(r.docx)}?download=1">DOCX</a>${r.pdf ? ` · <a href="${esc(r.pdf)}" target="_blank" rel="noopener">PDF</a>` : ""}
       <div class="meta">Cites: ${r.cited.map(esc).join("; ")}</div></div>`;
     loaders.drafts();
   } catch (err) { $("#tout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
 };
+
+route();
 </script>
 </body>
 </html>

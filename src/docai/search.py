@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
-from . import embed
+from . import embed, links
 from .db import conn
 
 
@@ -121,6 +121,24 @@ def _tsquery(q: str, op: str = "|") -> str | None:
     return f" {op} ".join(terms[:24]) or None
 
 
+SNIPPET = 1200
+
+
+def _snippet(text: str, query: str) -> str:
+    """Up to SNIPPET chars; for long clauses the window starts at the line holding the first query word."""
+    if len(text) <= SNIPPET:
+        return text
+    words = [w for w in re.findall(r"\w+", query.lower()) if len(w) > 2 and w not in STOP and not w.isdigit()]
+    stems = sorted({_stem(w) if len(w) >= 5 else w for w in words}, key=len, reverse=True)
+    m = re.search(r"(?<!\w)(?:" + "|".join(map(re.escape, stems)) + ")", text, re.I) if stems else None
+    start = 0
+    if m and m.end() > SNIPPET - 200:
+        nl = text.rfind("\n", 0, m.start())
+        start = max(nl + 1, m.start() - 300)
+    out = text[start:start + SNIPPET]
+    return ("… " if start else "") + out + ("…" if start + SNIPPET < len(text) else "")
+
+
 def citation(r: dict) -> str:
     page = ""
     if r.get("page_start"):
@@ -136,6 +154,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
     where, params = scope_sql(scope)
     pool_n = max(50, limit * 5)
     ranked: dict[int, float] = {}
+    matched: dict[int, list[str]] = {}
     notes: list[str] = []
 
     with conn() as c:
@@ -154,6 +173,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             kw = 1.0 if mode == "keyword" else (KEYWORD_WEIGHT if keyword_weight is None else keyword_weight)
             for rank, r in enumerate(rows):
                 ranked[r["id"]] = ranked.get(r["id"], 0) + kw / (60 + rank)
+                matched.setdefault(r["id"], []).append("keyword")
         if mode in ("hybrid", "semantic"):
             try:
                 qv = embed.embed_query(query)
@@ -169,6 +189,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                     [qv, *params, qv, pool_n]).fetchall()
                 for rank, r in enumerate(rows):
                     ranked[r["id"]] = ranked.get(r["id"], 0) + 1 / (60 + rank)
+                    matched.setdefault(r["id"], []).append("meaning")
             except embed.EmbedUnavailable as e:
                 notes.append(f"semantic search unavailable, keyword only: {e}")
 
@@ -176,18 +197,19 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             for r in c.execute("SELECT id FROM clause.clauses WHERE id = ANY(%s) AND level='recital'", (list(ranked),)):
                 ranked[r["id"]] *= RECITAL_WEIGHT
         ids = sorted(ranked, key=ranked.get, reverse=True)
-        details = {}
+        details, sources = {}, {}
         if ids:
             for r in c.execute(
                 """SELECT c.id, c.doc_id, c.path, c.level, c.label, c.heading, c.text, c.full_text, c.ancestors,
                           c.page_start, c.page_end, d.source_id, d.external_id, d.title, d.short_title, d.language,
-                          d.jurisdiction, d.valid_from, d.valid_to,
+                          d.jurisdiction, d.doc_type, d.valid_from, d.valid_to,
                           (SELECT string_agg(coalesce(a.label,'') || coalesce(' ' || a.heading, ''), ' › ' ORDER BY a.ord)
                              FROM clause.clauses a WHERE a.doc_id=c.doc_id AND a.path = ANY(c.ancestors)
                                AND a.level <> 'recitals') AS context
                    FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id WHERE c.id = ANY(%s)""",
                     (ids[: pool_n * 2],)):
                 details[r["id"]] = r
+            sources = links.doc_sources(c, {r["doc_id"] for r in details.values()})
 
     results, seen = [], set()
     for cid in ids:
@@ -200,12 +222,17 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
         if key in seen:
             continue
         seen.add(key)
+        src, view = links.clause_links(sources.get(r["doc_id"]), r["doc_id"], r["id"], r["path"], r["page_start"],
+                                       query)
         results.append({
             "clause_id": r["id"], "doc_id": r["doc_id"], "source_id": r["source_id"], "language": r["language"],
+            "doc_title": r["title"], "short_title": r["short_title"], "jurisdiction": r["jurisdiction"],
+            "doc_type": r["doc_type"], "level": r["level"], "label": r["label"],
             "path": r["path"], "heading": r["heading"], "context": r["context"],
-            "text": r["full_text"][:1200] + ("…" if len(r["full_text"]) > 1200 else ""),
+            "text": _snippet(r["full_text"], query),
             "page_start": r["page_start"], "page_end": r["page_end"], "citation": citation(r),
-            "score": round(ranked[cid], 5),
+            "score": round(ranked[cid], 5), "matched_by": matched.get(cid, []),
+            "source": src, "viewer_url": view,
         })
         if len(results) >= limit:
             break

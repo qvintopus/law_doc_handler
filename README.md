@@ -66,6 +66,30 @@ Allegro, eBay and Ovoko are `mode: manual` (checked 16 Nov 2026): Allegro answer
 and Ovoko (about.ovoko.com, rrr.lt) is behind a Cloudflare challenge. Save the page (or PDF) in a browser and run
 `docai upload`.
 
+## Provenance and the reader
+
+Every document, clause and search result says where it came from (`source`):
+- `online_url`: the official page, anchored at the clause where the site has anchors (EUR-Lex `#art_5`, `#rct_12`,
+  `#anx_III`; likumi.lv `#p12`, `#p4_1`, `#pn3`);
+- `pdf_page_url`: the stored official PDF at the clause's page;
+- `file_url`: the snapshot as fetched, or the uploaded file with its original name.
+
+Each result also has a `viewer_url`: the whole document in the web reader, at that clause.
+
+`/files/…` shows files in the browser (add `?download=1` to save one). Saved web pages are served sandboxed, so their
+scripts never run. Set `DOCAI_PUBLIC_URL` when the UI isn't on `http://localhost:8000`.
+
+The web reader (`/#doc/{id}/c/{clause}?q=…`) shows:
+- the full text with the matched clause highlighted and its article marked, plus the query words highlighted;
+- ◀ ▶ to step through the other matches in that document;
+- a table of contents that follows your reading position;
+- a language switch that keeps the position;
+- an "Online ↗" link that follows the part you're reading;
+- the official PDF beside the text, following the page.
+
+Search results are grouped by document. Each hit shows its level (article, paragraph, recital…) and why it matched
+(exact words, meaning or both). Long clauses start their snippet at the first matching word.
+
 ## How refetching is avoided
 
 1. URLs are normalized and stored once in `crawl.urls`.

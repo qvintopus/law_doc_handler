@@ -12,7 +12,10 @@ Workflow: `search` to find clauses → `get_clauses`/`get_context` for exact tex
 Scope narrows any search: include (source_ids, tags, jurisdiction, language), `within` parts of a document
 (e.g. {"source_id": "eu-ai-act", "path": "Chapter III"}), `exclude_*` (e.g. exclude_clause_ids = results you already
 have, to get more), and `as_of` for the law on a past date. Paths look like 'Art. 5(1)(a)', 'Annex III 1', 'Recital 12'.
-Always quote the clause text and its citation; never cite from memory.
+Always quote the clause text and its citation; never cite from memory. Every result carries its provenance:
+`source.online_url` (official page, anchored at the clause when the site allows), `source.pdf_page_url` /
+`source.file_url` (stored official PDF page / snapshot or uploaded file) and `viewer_url` (the whole document in the
+docai reader, scrolled to the clause). Give the user `source.online_url` (or the uploaded file) and `viewer_url`.
 Drafting: list_templates → get_template (schema, instructions, legal basis) → search for supporting clauses →
 render_template with values + cited_clause_ids. Output is always a draft for lawyer review."""
 

@@ -1,5 +1,7 @@
 """Optional API-key check for REST and MCP (enabled when DOCAI_API_KEY is set)."""
 import hmac
+from http.cookies import SimpleCookie
+from urllib.parse import unquote
 
 from starlette.responses import JSONResponse
 
@@ -16,6 +18,13 @@ def _key_ok(headers) -> bool:
     auth = headers.get("authorization") or ""
     if auth.lower().startswith("bearer "):
         given = auth[7:].strip()
+    if not given and headers.get("cookie"):   # the web UI sets it so plain links / iframes (file previews) work
+        c = SimpleCookie()
+        try:
+            c.load(headers["cookie"])
+        except Exception:
+            pass
+        given = unquote(c["docai_key"].value) if "docai_key" in c else ""
     return hmac.compare_digest(given.encode(), key.encode())
 
 

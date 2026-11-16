@@ -70,6 +70,17 @@ def get_document(doc_id: int, part: Literal["meta", "toc", "full"] = "toc", from
     return _guard(tools.get_document, doc_id=doc_id, part=part, from_path=from_path)
 
 
+@app.get("/documents/{doc_id}/reader")
+def get_reader_view(doc_id: int):
+    """Whole document for the web reader: metadata, provenance links, other languages, all clauses in order."""
+    return _guard(tools.get_reader_view, doc_id)
+
+
+@app.get("/documents/{doc_id}/clause")
+def clause_in_doc(doc_id: int, path: str):
+    return tools.clause_in_doc(doc_id, path)
+
+
 @app.get("/documents/{doc_id}/pages")
 def get_pages(doc_id: int, page_from: int = 1, page_to: int | None = None):
     return _guard(tools.get_pages, doc_id=doc_id, page_from=page_from, page_to=page_to)
@@ -141,15 +152,31 @@ def list_generated(status: str | None = None):
     return templates.list_generated(status)
 
 
+MEDIA = {"html": "text/html; charset=utf-8", "pdf": "application/pdf", "xml": "text/plain; charset=utf-8",
+         "txt": "text/plain; charset=utf-8", "bin": "application/octet-stream",
+         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 FILE_REF = re.compile(r"^(generated|snapshots|templates)/[0-9a-f]{2}/[0-9a-f]{64}\.[a-z]{2,5}$")
 
 
 @app.get("/files/{ref:path}")
-def get_file(ref: str):
-    """Download a stored file (snapshots, templates, generated drafts) by its content-addressed reference."""
+def get_file(ref: str, download: bool = False):
+    """A stored file (snapshot as fetched, uploaded file, template, generated draft) by its content-addressed
+    reference. Shown in the browser by default; ?download=1 saves it. Saved web pages are served sandboxed:
+    their scripts never run and they cannot reach this origin."""
     if not FILE_REF.match(ref) or not files.path(ref).is_file():
         raise HTTPException(404, "file not found")
-    return FileResponse(files.path(ref), filename=ref.rsplit("/", 1)[-1])
+    ext = ref.rsplit(".", 1)[-1]
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"}
+    if ext in ("html", "xml", "txt"):
+        headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src * data:; style-src * 'unsafe-inline'"
+    media = MEDIA.get(ext)
+    if ext == "html":   # charset from the bytes: some saved pages declare none or an odd label
+        try:
+            files.path(ref).read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            media = "text/html"
+    return FileResponse(files.path(ref), media_type=media, headers=headers,
+                        filename=ref.rsplit("/", 1)[-1], content_disposition_type="attachment" if download else "inline")
 
 
 class ListingRequest(BaseModel):

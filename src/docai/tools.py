@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timezone
 from typing import Literal
 
+from . import links
 from .crawl import state
 from .db import conn
 from .search import Scope, citation, log_query, scope_sql, search  # noqa: F401  (re-export)
@@ -37,7 +38,9 @@ def list_documents(scope: Scope | None = None) -> list[dict]:
                        (SELECT count(*) FROM clause.clauses x JOIN vector.embeddings e ON e.clause_id=x.id
                          WHERE x.doc_id=d.id) AS embedded
                 FROM source.documents d WHERE {where} ORDER BY d.source_id, d.language""", params).fetchall()
-    return [{**_doc_meta(r), "clauses": r["clauses"], "embedded": r["embedded"], "summary": r["summary"]}
+        sources = links.doc_sources(c, [r["id"] for r in rows])
+    return [{**_doc_meta(r), "clauses": r["clauses"], "embedded": r["embedded"], "summary": r["summary"],
+             "source": links.public(sources.get(r["id"], {})), "viewer_url": links.viewer(r["id"])}
             for r in rows]
 
 
@@ -48,7 +51,7 @@ def get_document(doc_id: int | None = None, source_id: str | None = None, langua
     full = article-level text, paged by max_chars (continue with `next_path`)."""
     with conn() as c:
         d = _resolve_doc(c, doc_id, source_id, language)
-        out = {"document": _doc_meta(d)}
+        out = {"document": _doc_meta(d), "source": _source(c, d["id"]), "viewer_url": links.viewer(d["id"])}
         if part == "meta":
             return out
         if part == "toc":
@@ -78,6 +81,44 @@ def get_document(doc_id: int | None = None, source_id: str | None = None, langua
         return out
 
 
+def _source(c, doc_id: int) -> dict:
+    return links.public(links.doc_sources(c, [doc_id]).get(doc_id, {}))
+
+
+ANCHOR_LEVELS = {"article", "recital", "annex"}
+
+
+def get_reader_view(doc_id: int) -> dict:
+    """Everything the web reader needs to show one whole document: metadata, provenance, the other language
+    versions, and every clause in document order (own text only; nesting from depth)."""
+    with conn() as c:
+        d = _resolve_doc(c, doc_id, None, None)
+        par = c.execute("""SELECT id AS doc_id, language FROM source.documents
+                           WHERE source_id=%s AND id<>%s AND (valid_to IS NULL OR valid_to = %s)
+                           ORDER BY (valid_to IS NULL) DESC, language""",
+                        (d["source_id"], d["id"], d["valid_to"])).fetchall()
+        rows = c.execute("""SELECT id, parent_id, path, level, label, heading, text, cardinality(ancestors) AS depth,
+                                  page_start, page_end, is_unit FROM clause.clauses WHERE doc_id=%s ORDER BY ord""",
+                         (d["id"],)).fetchall()
+        src = _source(c, d["id"])
+    seen, parallel = set(), []
+    for p in par:
+        if p["language"] not in seen and p["language"] != d["language"]:
+            seen.add(p["language"])
+            parallel.append(p)
+    for r in rows:   # anchor on the official page (EUR-Lex art_5, likumi.lv p5) for "open online" at this clause
+        r["anchor"] = links.anchor(src.get("site") or "", r["path"]) if r["level"] in ANCHOR_LEVELS else None
+    return {"document": {**_doc_meta(d), "version_label": d["version_label"]}, "source": src,
+            "parallel": parallel, "clauses": rows}
+
+
+def clause_in_doc(doc_id: int, path: str) -> dict:
+    """Same path in another document (language switch keeps the reading position)."""
+    with conn() as c:
+        r = c.execute("SELECT id FROM clause.clauses WHERE doc_id=%s AND path=%s", (doc_id, path)).fetchone()
+    return {"clause_id": r["id"] if r else None}
+
+
 def get_pages(doc_id: int | None = None, source_id: str | None = None, language: str | None = None,
               page_from: int = 1, page_to: int | None = None) -> dict:
     page_to = page_to or page_from
@@ -89,7 +130,10 @@ def get_pages(doc_id: int | None = None, source_id: str | None = None, language:
                           (d["id"], page_from, page_to)).fetchall()
         pdf = c.execute("SELECT u.url FROM crawl.snapshots s JOIN crawl.urls u ON u.id=s.url_id WHERE s.id=%s",
                         (d["pdf_snapshot_id"],)).fetchone() if d["pdf_snapshot_id"] else None
-    return {"document": _doc_meta(d), "pdf_url": pdf["url"] if pdf else None, "pages": pages}
+        src = _source(c, d["id"])
+    return {"document": _doc_meta(d), "pdf_url": pdf["url"] if pdf else None, "source": src,
+            "pages": [{**p, "pdf_page_url": f"{src['pdf_file_url']}#page={p['page_no']}" if src.get("pdf_file_url")
+                       else None} for p in pages]}
 
 
 SUP = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -123,12 +167,16 @@ def get_clauses(paths: list[str] | None = None, clause_ids: list[int] | None = N
             alt = [v for p in (paths or []) if p not in found for v in path_variants(p)[1:]]
             if alt:   # only when the exact path is missing: 'Art. 4.1' → 'Art. 4¹'
                 rows += c.execute(q, (d["id"], alt)).fetchall()
+        sources = links.doc_sources(c, {r["doc_id"] for r in rows})
     log_query("tool", "get_clauses", {"paths": paths, "clause_ids": clause_ids, "source_id": source_id},
               [r["id"] for r in rows])
     return [{"clause_id": r["id"], "doc_id": r["doc_id"], "source_id": r["source_id"], "language": r["language"],
              "path": r["path"], "level": r["level"], "label": r["label"], "heading": r["heading"],
              "text": r["full_text"] if include_children else r["text"], "ancestors": r["ancestors"],
-             "page_start": r["page_start"], "page_end": r["page_end"], "citation": citation(r)} for r in rows]
+             "page_start": r["page_start"], "page_end": r["page_end"], "citation": citation(r),
+             **dict(zip(("source", "viewer_url"), links.clause_links(sources.get(r["doc_id"]), r["doc_id"], r["id"],
+                                                                    r["path"], r["page_start"])))}
+            for r in rows]
 
 
 def get_context(clause_id: int) -> dict:
@@ -148,8 +196,11 @@ def get_context(clause_id: int) -> dict:
             """SELECT df.term, cl.path, cl.text FROM clause.definitions df JOIN clause.clauses cl ON cl.id=df.clause_id
                WHERE df.doc_id=%s AND df.clause_id <> %s AND position(lower(df.term) in lower(%s)) > 0
                ORDER BY length(df.term) DESC LIMIT 15""", (x["doc_id"], clause_id, x["full_text"])).fetchall()
+        src, view = links.clause_links(links.doc_sources(c, [x["doc_id"]]).get(x["doc_id"]), x["doc_id"], x["id"],
+                                       x["path"], x["page_start"])
     return {"clause": {k: x[k] for k in ("id", "doc_id", "path", "level", "label", "heading", "full_text",
                                           "page_start", "page_end")},
+            "source": src, "viewer_url": view,
             "ancestors": anc, "siblings": sib, "children": kids, "definitions_used": defs}
 
 
