@@ -12,7 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
-from . import embed, links, synonyms
+from . import embed, equivalents, links, synonyms
 from .db import conn
 
 
@@ -173,6 +173,13 @@ KEYWORD_WEIGHT = 0.10    # hybrid: word matches count less than meaning; tuned o
 # 1.2 fixes "kas ir patērētājs" (Latvian definition over EU ones) without moving English questions. Tried and left
 # out (no gain or worse): preferring the question's language, down-weighting sanctions annexes, an exact-term boost.
 NATIONAL_LAW_WEIGHT = 1.2
+
+# An EU provision and the national clause that transposes it (clause.equivalents) lend each other this share of
+# their score, so a hit on Directive Art. 7(4) brings the Latvian law's Art. 12(9) along, and vice versa.
+# Tuned on full GPU data (golden set): 0.909/0.932/0.695 → 0.932/0.955/0.716 (r@5/r@10/MRR); 0.25–0.3 is a plateau,
+# lending from more than the top 10 adds noise. With it, NATIONAL_LAW_WEIGHT no longer changes the scores (kept).
+EQUIV_SHARE = 0.25
+EQUIV_FROM_TOP = 10      # only the strongest hits lend
 
 _LV_CHARS = set("āčēģīķļņšūž")
 _LV_WORDS = {"kas", "ir", "vai", "par", "uz", "ar", "kā", "kad", "kur", "drīkst", "jā", "nav", "var", "tiesības", "likums"}
@@ -469,6 +476,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                 if qlang and qlang != "en" and r["jurisdiction"] == qlang.upper():
                     w *= NATIONAL_LAW_WEIGHT        # asked in Latvian → Latvian law first
                 ranked[r["id"]] *= w
+            _lend_to_equivalents(c, ranked, matched, where, params)
         ids = sorted(ranked, key=ranked.get, reverse=True)
         details, sources = {}, {}
         if ids:
@@ -509,6 +517,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
         })
         if len(results) >= limit:
             break
+    attach_equivalents(results, " ".join(x for x in (query, refine) if x))
 
     ms = int((time.monotonic() - t0) * 1000)
     log_query(client, "search", {"query": query, "scope": scope.model_dump(mode="json", exclude_defaults=True),
@@ -518,6 +527,57 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             "understood": describe(pq) + [{"kind": "synonyms", "value": f"{x['word']} = " + ", ".join(x["also"])}
                                           for x in syn_used],
             "synonyms": syn_used, "refine_understood": describe(rq), "notes": notes, "ms": ms}
+
+
+def _lend_to_equivalents(c, ranked: dict, matched: dict, where: str, params: list) -> None:
+    if not EQUIV_SHARE or not ranked:
+        return
+    top = sorted(ranked, key=ranked.get, reverse=True)[:EQUIV_FROM_TOP]
+    try:
+        eq = equivalents.of(c, top)
+    except Exception:                                  # table missing before migration 004
+        return
+    bonus: dict[int, float] = {}
+    for src in top:
+        for e in eq.get(src, []):
+            bonus[e["clause_id"]] = max(bonus.get(e["clause_id"], 0.0), EQUIV_SHARE * ranked[src])
+    if not bonus:
+        return
+    allowed = {r["id"] for r in c.execute(              # only what the scope lets this search see
+        f"""SELECT c.id FROM clause.clauses c JOIN source.documents d ON d.id=c.doc_id
+            WHERE c.id = ANY(%s) AND {where}""", [list(bonus), *params])}
+    for cid, b in bonus.items():
+        if cid in allowed:
+            ranked[cid] = ranked.get(cid, 0.0) + b
+            matched.setdefault(cid, []).append("equivalent")
+
+
+def attach_equivalents(results: list[dict], query: str | None) -> None:
+    """results[i]['equivalents']: the EU provision / national clauses this clause corresponds to, one per source
+    (in the result's language when that version exists)."""
+    if not results:
+        return
+    try:
+        with conn() as c:
+            eq = equivalents.of(c, [r["clause_id"] for r in results])
+            all_docs = {e["doc_id"] for es in eq.values() for e in es}
+            sources = links.doc_sources(c, all_docs)
+    except Exception:
+        return
+    for r in results:
+        per_source: dict[str, dict] = {}
+        for e in eq.get(r["clause_id"], []):
+            cur = per_source.get(e["source_id"])
+            if cur is None or (e["language"] == r["language"] and cur["language"] != r["language"]):
+                per_source[e["source_id"]] = e
+        out = []
+        for e in per_source.values():
+            src, view = links.clause_links(sources.get(e["doc_id"]), e["doc_id"], e["clause_id"], e["path"],
+                                           e["page_start"], query)
+            out.append({"clause_id": e["clause_id"], "doc_id": e["doc_id"], "citation": citation(e), "jurisdiction": e["jurisdiction"],
+                        "language": e["language"], "similarity": round(e["sim"], 3),
+                        "online_url": src["online_url"], "viewer_url": view})
+        r["equivalents"] = out
 
 
 def log_query(client: str, tool: str, args: dict, result_ids: list[int], ms: int | None = None) -> None:

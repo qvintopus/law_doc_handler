@@ -103,4 +103,14 @@ def embed_document(doc_id: int) -> dict:
                     [(r["id"], model, h, v) for (r, _, h), v in zip(chunk, vecs)])
         n += len(chunk)
         log.info("embedded %d/%d clauses of doc %s", n, len(rest), doc_id)
+    _link_equivalents(doc_id)
     return {"embedded": n, "reused": len(done)}
+
+
+def _link_equivalents(doc_id: int | None) -> None:
+    """New vectors → refresh EU ↔ national clause equivalents touching this doc. Never fails the embedding."""
+    try:
+        from . import equivalents
+        equivalents.build(doc_id)
+    except Exception as e:                       # e.g. migration 004 not applied yet
+        log.warning("equivalents not rebuilt for doc %s: %s", doc_id, e)

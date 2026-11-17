@@ -110,6 +110,17 @@ def embed():
 
 
 @app.command()
+def equivalents(source: Optional[str] = typer.Option(None, "--source", help="national source id, e.g. lv-pyrotechnics"),
+                check: bool = typer.Option(False, "--check", help="only list the stored pairs")):
+    """Link national-law clauses to the EU provisions they transpose (also done after embedding)."""
+    from . import equivalents as eq
+    if not check:
+        _print(eq.build())
+    for r in eq.check(source):
+        typer.echo(f"{r['national']:<22} {r['national_path']:<18} ≙ {r['eu']} {r['eu_path']:<14} {r['sim']}")
+
+
+@app.command()
 def search(query: str, source: list[str] = typer.Option(None, "--source"),
            within: Optional[str] = typer.Option(None, help="SOURCE:PATH, e.g. eu-ai-act:'Chapter III'"),
            exclude_source: list[str] = typer.Option(None, "--exclude-source"),

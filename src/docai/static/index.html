@@ -51,6 +51,8 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 10px 0; }
   .cite { font-weight: 600; color: var(--accent); cursor: pointer; }
   .ctx { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+  .eqv { font-size: 13px; margin: -2px 0 6px; color: var(--muted); }
+  .eqv a { color: var(--accent); }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .meta { color: var(--muted); font-size: 13px; }
   .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--accent-soft);
@@ -569,7 +571,8 @@ checkHealth(); setInterval(() => document.hidden || checkHealth(), 60000);
 // ── search: state, filters, explanations ──
 const LEVEL = {article: "Article", paragraph: "Paragraph", point: "Point", recital: "Recital", annex: "Annex",
                chunk: "Passage", chapter: "Chapter", section: "Section", part: "Part", title: "Title"};
-const BY = {both: "Words + meaning", keyword: "Your words", meaning: "Meaning", filter: "Filter match"};
+const BY = {both: "Words + meaning", keyword: "Your words", meaning: "Meaning", filter: "Filter match",
+            equivalent: "Same rule elsewhere"};
 const KINDS = ["operative", "recital", "annex"];
 const STRICT = {0: ["Loose", "Loose: text with any of your key words counts. Rare words weigh most, so “airbags” matters more than “sold”."],
   25: ["Some words", "Text needs some of your key words (about a quarter of their weight)."],
@@ -892,7 +895,10 @@ function understoodHtml(items, refine) {
 }
 
 function hitHtml(x, i, re, withDoc) {
-  const by = x.matched_by.length > 1 ? "both" : (x.matched_by[0] || "meaning");
+  const own = x.matched_by.filter(m => m !== "equivalent");
+  const by = own.length > 1 ? "both" : (own[0] || "equivalent");
+  const eqv = (x.equivalents || []).map(e =>
+    `<a href="${docHref(e.doc_id, e.clause_id, lastSearch.q)}">${esc(e.jurisdiction)} · ${esc(e.citation)}</a>`).join(", ");
   const href = docHref(x.doc_id, x.clause_id, [lastSearch.q, lastSearch.refine].filter(Boolean).join(" "));
   const src = {...x.source, file_type: null, pdf_file_url: x.source.pdf_page_url && noHash(x.source.pdf_page_url)};
   return `<div class="hit lvl-${esc(x.level)}">
@@ -905,6 +911,7 @@ function hitHtml(x, i, re, withDoc) {
       ${x.page_start ? `<span class="meta">p. ${x.page_start}${x.page_end && x.page_end !== x.page_start ? "–" + x.page_end : ""}</span>` : ""}
       <span class="rank" title="Rank in results">#${i + 1}</span></div>
     ${x.context ? `<div class="ctx">${esc(x.context)}</div>` : ""}
+    ${eqv ? `<div class="eqv" title="${x.jurisdiction === "EU" ? "National law that transposes this provision" : "The EU provision this clause transposes"}">≙ ${eqv}</div>` : ""}
     <div class="text snippet">${hl(snippetFrom(x.text, re), re)}</div>
     <div class="actions"><a class="small main" href="${href}">Open in document</a>
       ${sourceLinks(src, {page: x.page_start, online: x.source.online_url})}
@@ -1102,7 +1109,9 @@ function renderReader(docId, v, q) {
       const blk = blockOf(c);
       const ind = Math.min(4, Math.max(0, c.depth - (blk ? blk.depth : 0) - 1 - (c.level === "paragraph" ? 1 : 0)));
       const lbl = c.level !== "chunk" && c.label ? `<span class="lbl">${esc(c.label)}</span>` : "";
-      parts.push(`<div class="cl${c.level === "recital" ? " recital" : ""}" id="c${c.id}"${ind ? ` style="margin-left:${ind * 1.6}em"` : ""}>${lbl}${t}</div>`);
+      const eq = (c.equivalents || []).map(e => `<a href="${docHref(e.doc_id, e.clause_id, q)}">${esc(e.jurisdiction)} · ${esc(e.citation)}</a>`).join(", ");
+      parts.push(`<div class="cl${c.level === "recital" ? " recital" : ""}" id="c${c.id}"${ind ? ` style="margin-left:${ind * 1.6}em"` : ""}>${lbl}${t}`
+                 + (eq ? `<div class="eqv" title="${v.document.jurisdiction === "EU" ? "National law that transposes this provision" : "The EU provision this clause transposes"}">≙ ${eq}</div>` : "") + `</div>`);
     }
   }
   $("#rtext").innerHTML = parts.join("");

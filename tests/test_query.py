@@ -87,3 +87,10 @@ def test_query_language_guess():
     assert query_language("Can airbags be sold to consumers?") == "en"
     assert query_language("Как продать подушки безопасности") == "ru"
     assert query_language("airbag") is None                     # one bare term: unsure, no nudge
+
+
+def test_synonym_expand_whole_term():
+    from docai.synonyms import expand
+    assert "patērētājs" in expand("consumer")
+    assert "consumer" in expand("patērētājs")
+    assert expand("brake disc") == ["brake disc"]

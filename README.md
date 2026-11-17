@@ -125,6 +125,17 @@ counted as one word, so `airbags` also finds the Latvian law's *drošības spilv
 groups to true equivalents. A question in Latvian ranks Latvian law slightly higher (`NATIONAL_LAW_WEIGHT`). Measure with `docai eval` locally, or `docai eval --url https://host` against a running
 server (e.g. the GPU machine, which has every embedding).
 
+**EU provision ↔ national law** (`clause.equivalents`, `docai equivalents [--check]`): a national law that says it
+transposes a loaded directive (likumi.lv lists them) gets each clause linked to the directive provision it
+implements. The match is made in the same language (the LV law against the LV text of the directive) by meaning, kept
+only when close (≥ 0.78) and clearly ahead of the next candidate (≥ 0.045), then copied to the directive's other
+languages. Rebuilt automatically after embedding. In search, linked clauses lend each other a quarter of their score
+(`EQUIV_SHARE`), so asking about the directive also brings up the Latvian article, and every result, `get_context` and
+the reader show the linked clause ("≙ LV · … Art. 12(9)").
+
+**Definitions** (`get_definition`) search the term's synonyms too (`consumer` finds the Latvian *patērētājs*) and list
+national law before EU acts, each EU definition once, with citation and links.
+
 ## How refetching is avoided
 
 1. URLs are normalized and stored once in `crawl.urls`.

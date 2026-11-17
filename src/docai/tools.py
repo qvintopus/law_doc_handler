@@ -101,6 +101,19 @@ def get_reader_view(doc_id: int) -> dict:
                                   page_start, page_end, is_unit FROM clause.clauses WHERE doc_id=%s ORDER BY ord""",
                          (d["id"],)).fetchall()
         src = _source(c, d["id"])
+        from . import equivalents
+        try:
+            eq = equivalents.of(c, [r["id"] for r in rows if r["is_unit"]])
+        except Exception:
+            eq = {}
+    from .search import citation
+    for r in rows:   # EU provision ↔ national clause, one per source, preferring this document's language
+        per: dict[str, dict] = {}
+        for e in eq.get(r["id"], []):
+            if e["source_id"] not in per or (e["language"] == d["language"] and per[e["source_id"]]["language"] != d["language"]):
+                per[e["source_id"]] = e
+        r["equivalents"] = [{"clause_id": e["clause_id"], "doc_id": e["doc_id"], "citation": citation(e),
+                             "jurisdiction": e["jurisdiction"]} for e in per.values()]
     seen, parallel = set(), []
     for p in par:
         if p["language"] not in seen and p["language"] != d["language"]:
@@ -196,25 +209,67 @@ def get_context(clause_id: int) -> dict:
             """SELECT df.term, cl.path, cl.text FROM clause.definitions df JOIN clause.clauses cl ON cl.id=df.clause_id
                WHERE df.doc_id=%s AND df.clause_id <> %s AND position(lower(df.term) in lower(%s)) > 0
                ORDER BY length(df.term) DESC LIMIT 15""", (x["doc_id"], clause_id, x["full_text"])).fetchall()
-        src, view = links.clause_links(links.doc_sources(c, [x["doc_id"]]).get(x["doc_id"]), x["doc_id"], x["id"],
-                                       x["path"], x["page_start"])
+        d = c.execute("SELECT * FROM source.documents WHERE id=%s", (x["doc_id"],)).fetchone()
+        parallel = c.execute(
+            """SELECT cl.id AS clause_id, cl.doc_id, d.language FROM clause.clauses cl JOIN source.documents d ON d.id=cl.doc_id
+               WHERE d.source_id=%s AND d.valid_to IS NULL AND cl.path=%s AND cl.id<>%s ORDER BY d.language""",
+            (d["source_id"], x["path"], clause_id)).fetchall()
+        srcs = links.doc_sources(c, [x["doc_id"], *[p["doc_id"] for p in parallel]])
+        src, view = links.clause_links(srcs.get(x["doc_id"]), x["doc_id"], x["id"], x["path"], x["page_start"])
+        for p in parallel:
+            p["viewer_url"] = links.viewer(p["doc_id"], p["clause_id"])
+    info = {"clause_id": x["id"], "language": d["language"]}
+    from .search import attach_equivalents
+    attach_equivalents([info], None)
     return {"clause": {k: x[k] for k in ("id", "doc_id", "path", "level", "label", "heading", "full_text",
                                           "page_start", "page_end")},
+            "citation": citation({**x, "short_title": d["short_title"], "title": d["title"],
+                                  "external_id": d["external_id"]}),
+            "jurisdiction": d["jurisdiction"], "language": d["language"],
             "source": src, "viewer_url": view,
+            "equivalents": info.get("equivalents", []), "parallel": parallel,
             "ancestors": anc, "siblings": sib, "children": kids, "definitions_used": defs}
 
 
-def get_definition(term: str, scope: Scope | None = None, limit: int = 5) -> list[dict]:
+def get_definition(term: str, scope: Scope | None = None, limit: int = 8) -> list[dict]:
+    """Definitions of `term` and of its synonyms in other languages ('consumer' also finds 'patērētājs').
+    Order: closest wording, then national law before EU acts, then the term's own language; each EU definition
+    once (in the term's language when loaded in it)."""
+    from . import synonyms
     scope = scope or Scope()
     where, params = scope_sql(scope, c="cl", d="d")
+    terms = [t.lower() for t in synonyms.expand(term)][:20]
     with conn() as c:
-        return c.execute(
-            f"""SELECT df.term, similarity(df.term_norm, lower(%s)) AS sim, cl.id AS clause_id, cl.path, cl.text,
-                       d.source_id, d.short_title, d.language, cl.page_start
+        rows = c.execute(
+            f"""SELECT df.term, (SELECT max(similarity(df.term_norm, t)) FROM unnest(%s::text[]) t) AS sim,
+                       similarity(df.term_norm, %s) AS own,
+                       cl.id AS clause_id, cl.doc_id, cl.path, cl.text, cl.page_start, cl.page_end,
+                       d.source_id, d.short_title, d.title, d.external_id, d.language, d.jurisdiction
                 FROM clause.definitions df JOIN clause.clauses cl ON cl.id=df.clause_id
                 JOIN source.documents d ON d.id=df.doc_id
-                WHERE (df.term_norm %% lower(%s) OR df.term_norm LIKE '%%' || lower(%s) || '%%') AND {where}
-                ORDER BY sim DESC LIMIT %s""", [term, term, term, *params, limit]).fetchall()
+                WHERE EXISTS (SELECT 1 FROM unnest(%s::text[]) t
+                              WHERE df.term_norm %% t OR df.term_norm LIKE '%%' || t || '%%') AND {where}
+                ORDER BY sim DESC LIMIT 200""", [terms, terms[0], terms, *params]).fetchall()
+        # closest wording, national before EU, then the wording as typed (so its language) first
+        rows.sort(key=lambda r: (-round(r["sim"], 2), r["jurisdiction"] == "EU", -round(r["own"], 2)))
+        out, seen = [], set()
+        for r in rows:
+            key = (r["source_id"], r["path"])
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+            if len(out) >= limit:
+                break
+        sources = links.doc_sources(c, {r["doc_id"] for r in out})
+    res = []
+    for r in out:
+        src, view = links.clause_links(sources.get(r["doc_id"]), r["doc_id"], r["clause_id"], r["path"], r["page_start"])
+        res.append({"term": r["term"], "similarity": round(r["sim"], 2), "clause_id": r["clause_id"],
+                    "citation": citation(r), "text": r["text"], "source_id": r["source_id"],
+                    "jurisdiction": r["jurisdiction"], "language": r["language"], "path": r["path"],
+                    "page_start": r["page_start"], "source": src, "viewer_url": view})
+    return res
 
 
 # ── crawl state & change review ──

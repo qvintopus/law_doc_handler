@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 from docai import links
 
 
-
 def _ref(url: str) -> str:
     return url.split("/files/", 1)[1]
+
 
 def test_anchors_eurlex_and_likumilv():
     assert links.anchor("eurlex", "Art. 12(1)(a)") == "art_12"
@@ -155,3 +155,46 @@ def test_links_follow_the_request_origin_and_mcp_is_on_the_web_app():
     assert r["viewer_url"].startswith("https://abc.trycloudflare.com/#doc/")
     assert r["source"]["file_url"].startswith("https://abc.trycloudflare.com/files/")
     assert any(getattr(x, "path", None) == "/mcp" for x in app.routes)
+
+
+
+def _clause(source_id, language, path):
+    from docai.db import conn
+    with conn() as c:
+        r = c.execute("""SELECT cl.id FROM clause.clauses cl JOIN source.documents d ON d.id=cl.doc_id
+                         WHERE d.source_id=%s AND d.language=%s AND d.valid_to IS NULL AND cl.path=%s""",
+                      (source_id, language, path)).fetchone()
+    return r and r["id"]
+
+
+@db
+def test_equivalents_link_national_law_to_the_directive():
+    from docai import equivalents, tools
+    from docai.db import conn
+    nat, eu_lv = _clause("lv-pyrotechnics", "lv", "Art. 12(9)"), _clause("eu-pyrotechnics-directive", "lv", "Art. 7(4)")
+    if not (nat and eu_lv):
+        pytest.skip("pyrotechnics law / directive not loaded")
+    with conn() as c:
+        if c.execute("SELECT count(*) AS n FROM vector.embeddings WHERE clause_id = ANY(%s)", ([nat, eu_lv],)).fetchone()["n"] < 2:
+            pytest.skip("not embedded")
+    equivalents.build()
+    pairs = {(r["national_path"], r["eu_path"]) for r in equivalents.check("lv-pyrotechnics")}
+    assert ("Art. 12(9)", "Art. 7(4)") in pairs
+    assert ("Art. 12(3)", "Art. 7(3)") not in pairs          # ambiguous nearest match is left out
+    ctx = tools.get_context(_clause("eu-pyrotechnics-directive", "en", "Art. 7(4)"))
+    assert any(e["clause_id"] == nat for e in ctx["equivalents"])
+    assert {p["language"] for p in ctx["parallel"]} == {"lv"}
+
+
+@db
+def test_definition_crosses_languages_and_prefers_national_law():
+    from docai import tools
+    from docai.search import Scope
+    if not _clause("lv-ptal", "lv", "Art. 1 pt 3"):
+        pytest.skip("consumer rights law not loaded")
+    lv = tools.get_definition("consumer", Scope(jurisdiction=["LV"]))
+    assert lv and lv[0]["path"] == "Art. 1 pt 3" and lv[0]["citation"]
+    assert tools.get_definition("patērētājs")[0]["jurisdiction"] == "LV"
+    en = tools.get_definition("consumer")
+    assert en[0]["jurisdiction"] == "LV" and en[1]["language"] == "en"
+    assert en[0]["viewer_url"].startswith("http")

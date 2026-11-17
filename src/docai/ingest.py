@@ -149,17 +149,22 @@ CONTENT_TYPES = {".pdf": "application/pdf", ".html": "text/html", ".htm": "text/
 def upload(entry: dict, path: Path, language: str | None = None, original_url: str | None = None,
            do_embed: bool = True) -> dict:
     """Store a file for a (manual) source as a snapshot and ingest it. Same content → nothing new."""
+    return upload_bytes(entry, Path(path).read_bytes(), Path(path).name, language, original_url, do_embed)
+
+
+def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None = None,
+                 original_url: str | None = None, do_embed: bool = True) -> dict:
+    """upload() for content already in memory (MCP / REST); the file name's extension sets the type."""
     reader = get_reader(entry["site"])
     lang = language or entry.get("language") or (entry.get("languages") or ["en"])[0]
     state.upsert_source(entry)
     run_id = state.start_run(entry["id"], "manual")
     stats = _new_stats()
     try:
-        data = Path(path).read_bytes()
-        ct = CONTENT_TYPES.get(Path(path).suffix.lower(), "application/octet-stream")
+        ct = CONTENT_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
         url = original_url or entry.get("url") or f"upload://{entry['id']}/{lang}"
         u = state.ensure_url(entry["id"], url, "html", lang)
-        out = state.record_upload(run_id, u, data, ct, reader.clean_hash, Path(path).name)
+        out = state.record_upload(run_id, u, data, ct, reader.clean_hash, Path(filename).name)
         stats[out.result] = stats.get(out.result, 0) + 1
         _process(entry, reader, {lang: {"html": (out.snapshot_id, out.changed)}}, stats, do_embed=do_embed)
         state.finish_run(run_id, stats, "partial" if stats["errors"] else "ok")
@@ -326,4 +331,5 @@ def embed_pending() -> dict:
         total["embedded"] += r["embedded"]
         total["reused"] += r["reused"]
     _drop_rebuilt()
+    embed._link_equivalents(None)
     return total

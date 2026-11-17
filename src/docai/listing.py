@@ -27,14 +27,21 @@ def load_rules(path: Path | None = None) -> list[dict]:
     return yaml.safe_load((path or rules_path()).read_text())["rules"]
 
 
+def _term_re(t: str) -> str:
+    return r"(?<![\w])" + re.escape(t.lower())
+
+
 def match_rules(text: str, rules: list[dict], marketplace: str | None = None) -> list[dict]:
     low = " " + re.sub(r"\s+", " ", text.lower()) + " "
     hits = []
     for r in rules:
         if marketplace and r.get("marketplaces") and marketplace not in r["marketplaces"]:
             continue
+        txt = low
+        for t in (t for terms in (r.get("unless") or {}).values() for t in terms):   # phrases that are something else
+            txt = re.sub(_term_re(t) + r"\w*", " ", txt)
         found = sorted({t for terms in r.get("terms", {}).values() for t in terms
-                        if re.search(r"(?<![\w])" + re.escape(t.lower()), low)})
+                        if re.search(_term_re(t), txt)})
         if found:
             hits.append({**r, "matched_terms": found})
     return sorted(hits, key=lambda h: -SEVERITY.get(h.get("verdict"), 0))
@@ -56,7 +63,9 @@ def check(title: str, description: str = "", marketplace: str | None = None, rel
         rules_out.append({"rule": h["id"], "name": h["name"], "verdict": h["verdict"], "note": h.get("note"),
                           "matched_terms": h["matched_terms"], "legal_basis": basis})
     tags = ["topic:banned-goods"] + ([f"marketplace:{marketplace}"] if marketplace else [])
-    rel = search(f"Is it allowed to sell: {title}", Scope(tags=tags), limit=related, client="listing")["results"]
+    # sanctions annexes are long customs-code tables that match almost any part name; they aren't a basis here
+    rel = search(f"Is it allowed to sell: {title}", Scope(tags=tags, exclude_tags=["topic:sanctions"]),
+                 limit=related, client="listing")["results"]
     verdict = hits[0]["verdict"] if hits else "no_rule_matched"
     return {"listing": title, "verdict": verdict, "rules": rules_out,
             "related_clauses": [{"clause_id": r["clause_id"], "citation": r["citation"], "text": r["text"][:600]}

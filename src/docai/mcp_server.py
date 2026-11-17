@@ -13,10 +13,15 @@ Workflow: `search` to find clauses → `get_clauses`/`get_context` for exact tex
 Scope narrows any search: include (source_ids, tags, jurisdiction, language), `within` parts of a document
 (e.g. {"source_id": "eu-ai-act", "path": "Chapter III"}), `exclude_*` (e.g. exclude_clause_ids = results you already
 have, to get more), and `as_of` for the law on a past date. Paths look like 'Art. 5(1)(a)', 'Annex III 1', 'Recital 12'.
-Always quote the clause text and its citation; never cite from memory. Every result carries its provenance:
-`source.online_url` (official page, anchored at the clause when the site allows), `source.pdf_page_url` /
-`source.file_url` (stored official PDF page / snapshot or uploaded file) and `viewer_url` (the whole document in the
-docai reader, scrolled to the clause). Give the user `source.online_url` (or the uploaded file) and `viewer_url`.
+Always quote the clause text and its citation; never cite from memory. Every result carries its provenance as
+absolute links: online (official page, anchored at the clause when the site allows), pdf_page / file (stored
+official PDF page / snapshot or uploaded file) and viewer (the whole document in the
+docai reader, scrolled to the clause). Give the user the online link (or the uploaded file) and the viewer link.
+`equivalents` on a result is the same rule in the other layer: the national clause transposing an EU provision, or
+the EU provision a national clause implements. When answering about an EU directive, also cite the national
+equivalent (and the reverse). `get_definition` searches other languages too and lists national law first.
+Marketplace terms that can't be fetched (mode: manual in crawl_status, 0 documents) can be loaded with
+`upload_document` from text the user gives you.
 Drafting: list_templates → get_template (schema, instructions, legal basis) → search for supporting clauses →
 render_template with values + cited_clause_ids. Output is always a draft for lawyer review."""
 
@@ -52,7 +57,7 @@ def _j(x) -> str:
 @_tool
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
            level: Literal["clause", "document"] = "clause", limit: int = 10, collapse_languages: bool = True,
-           refine: str | None = None, strictness: float = 0.0) -> str:
+           refine: str | None = None, strictness: float = 0.0, verbose: bool = False) -> str:
     """Hybrid (keyword + meaning) search over clauses. Questions may be in any language (LV/EN/RU...).
     Use mode="keyword" for numbers or rare terms; hybrid (default) for questions.
     Query language (Google-like): free words rank approximately; "exact phrase" must appear; -word / -"phrase"
@@ -62,9 +67,40 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
     collapse_languages=True returns each clause once even if loaded in several languages;
     set scope.language=['lv'] to get Latvian text.
     strictness (0..1): how many of the free words a word match needs; 0 = any word, rare words weighing most
-    (default, best for questions), 1 = every word (precise term lookups)."""
-    return _j(tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp", refine=refine,
-                           strictness=strictness))
+    (default, best for questions), 1 = every word (precise term lookups).
+    Output is compact: document details once under `documents`, each hit with its citation, text, `links`
+    (online = official page at the clause, pdf_page, file, viewer = docai reader) and `equivalents` (EU provision ↔
+    national clauses transposing it; cite both). verbose=True returns the full REST shape."""
+    r = tools.search(query, scope, mode, level, limit, collapse_languages, client="mcp", refine=refine,
+                     strictness=strictness)
+    return _j(r if verbose else compact_search(r))
+
+
+def compact_search(r: dict) -> dict:
+    """Same content, ~half the tokens: no repeated document titles, no empty fields."""
+    docs, hits = {}, []
+    for x in r["results"]:
+        docs.setdefault(x["doc_id"], {k: v for k, v in {
+            "source_id": x["source_id"], "title": x["short_title"] or x["doc_title"], "full_title": x["doc_title"]
+            if x["short_title"] and x["doc_title"] != x["short_title"] else None,
+            "jurisdiction": x["jurisdiction"], "type": x["doc_type"], "language": x["language"]}.items() if v})
+        s = x.get("source") or {}
+        hit = {"clause_id": x["clause_id"], "doc_id": x["doc_id"], "citation": x["citation"], "level": x["level"],
+               "context": x["context"], "heading": x["heading"], "text": x["text"], "matched_by": x["matched_by"],
+               "links": {k: v for k, v in {"online": s.get("online_url"), "pdf_page": s.get("pdf_page_url"),
+                                          "file": None if s.get("online_url") else s.get("file_url"),
+                                          "viewer": x["viewer_url"]}.items() if v},
+               "equivalents": [{"clause_id": e["clause_id"], "citation": e["citation"], "jurisdiction": e["jurisdiction"],
+                                "online": e["online_url"], "viewer": e["viewer_url"]} for e in x.get("equivalents") or []]}
+        hits.append({k: v for k, v in hit.items() if v not in (None, [], {})})
+    out = {"query": r["query"], "mode": r["mode"], "count": r["count"], "documents": docs, "results": hits}
+    if r.get("refine"):
+        out["refine"] = r["refine"]
+    if r.get("synonyms"):
+        out["synonyms"] = "; ".join(f"{s['word']} = {', '.join(s['also'][:6])}" for s in r["synonyms"])
+    if r.get("notes"):
+        out["notes"] = r["notes"]
+    return out
 
 
 @_tool
@@ -98,13 +134,17 @@ def get_clauses(paths: list[str] | None = None, clause_ids: list[int] | None = N
 
 @_tool
 def get_context(clause_id: int) -> str:
-    """A clause with its chapter/article headings, sibling and child clauses, and the definitions of terms it uses."""
+    """A clause with its citation, chapter/article headings, sibling and child clauses, the definitions of terms it
+    uses, the same clause in the act's other languages (`parallel`) and `equivalents`: the EU provision a national
+    clause transposes, or the national clauses that transpose an EU provision."""
     return _j(tools.get_context(clause_id))
 
 
 @_tool
 def get_definition(term: str, scope: Scope | None = None) -> str:
-    """Find the legal definition of a term (e.g. 'deployer', 'online platform') in the loaded laws."""
+    """Find the legal definition of a term (e.g. 'deployer', 'online platform', 'patērētājs') in the loaded laws.
+    Synonyms in other languages are searched too ('consumer' also finds the Latvian 'patērētājs'); national law is
+    listed before EU acts when the wording matches equally. scope.jurisdiction=['LV'] for one country only."""
     return _j(tools.get_definition(term, scope))
 
 
@@ -173,6 +213,31 @@ def check_listing(title: str, description: str = "", marketplace: str | None = N
     review | no_rule_matched (not a clearance — read related_clauses)."""
     from . import listing
     return _j(listing.check(title, description, marketplace))
+
+
+MAX_UPLOAD = 10 * 1024 * 1024
+
+
+@_tool
+def upload_document(source_id: str, content: str, filename: str, original_url: str | None = None,
+                    encoding: Literal["text", "base64"] = "text", language: str | None = None) -> str:
+    """Load a document for a manual source (marketplace terms that can't be fetched automatically, e.g.
+    allegro-regulamin, ebay-vehicle-parts-policy, ovoko-terms; see crawl_status for which are 'manual' and empty).
+    content: the page's HTML or text (encoding="text"), or a PDF as base64 (encoding="base64").
+    filename sets the type: .html, .txt/.md or .pdf. original_url: where it was copied from, used for citations.
+    Same content again changes nothing; new content becomes a new version and shows up in list_changes."""
+    import base64
+
+    from .ingest import load_manifest, upload_bytes
+    entry = next((e for e in load_manifest() if e["id"] == source_id), None)
+    if entry is None:
+        raise ValueError(f"unknown source id {source_id}")
+    if entry.get("mode") != "manual":
+        raise ValueError(f"{source_id} is fetched automatically; only mode: manual sources take uploads")
+    data = base64.b64decode(content) if encoding == "base64" else content.encode("utf-8")
+    if len(data) > MAX_UPLOAD:
+        raise ValueError(f"too large ({len(data)} bytes, max {MAX_UPLOAD})")
+    return _j(upload_bytes(entry, data, filename, language, original_url))
 
 
 @_tool

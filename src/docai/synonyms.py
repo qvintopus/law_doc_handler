@@ -103,3 +103,13 @@ def slots(text: str, keep) -> list[Slot]:
             seen.add(s.tsquery)
             uniq.append(s)
     return uniq[:24]
+
+
+def expand(text: str) -> list[str]:
+    """The text plus every term of the synonym group it names as a whole ('consumer' → patērētājs, vartotojas, …)."""
+    toks = _W.findall(text.lower())
+    out = [text]
+    for g in groups():
+        if any(len(t) == len(toks) and _matches(toks, 0, t) for t in g.terms):
+            out += [lab for lab in g.labels if lab.lower() != text.lower()]
+    return list(dict.fromkeys(out))

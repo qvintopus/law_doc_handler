@@ -11,13 +11,32 @@ rules:
     note: Vehicle pyrotechnic articles (category P1) may be supplied only to people who need them professionally;
       a marketplace open to consumers should not list them.
     terms:
-      en: [airbag, air bag, inflator, gas generator, srs module]
+      en: [airbag, air bag, inflator, gas generator]
       lv: [drošības spilven, gāzes ģenerator]
       lt: [oro pagalv]
       et: [turvapadi, turvapadja]
       pl: [poduszka powietrzna, poduszki powietrzne, napinacz pirotechniczny]
       ru: [подушка безопасности, подушки безопасности, пиропатрон]
+    # Blanked out before the terms above are looked for: "airbag control unit" alone is the electronics (next rule),
+    # but "airbag kit with control unit" still mentions an airbag and stays banned.
+    unless: &airbag_electronics
+      en: [airbag control unit, airbag control module, airbag ecu, airbag sensor, airbag crash sensor, airbag module ecu,
+           srs control unit, srs control module, srs module, srs ecu, srs sensor, crash sensor]
+      de: [airbag steuergerät, airbagsteuergerät, steuergerät airbag, airbag sensor]
+      lv: [drošības spilvenu vadības bloks, drošības spilvenu bloks, airbag bloks, airbag vadības bloks]
+      lt: [oro pagalvių valdymo blokas, oro pagalvių blokas]
+      et: [turvapatjade juhtplokk, turvapadja juhtplokk]
+      pl: [sterownik poduszek, sterownik poduszki, sterownik airbag, czujnik poduszki, czujnik uderzenia]
+      ru: [блок управления подушками, блок управления подушкой, блок srs, блок airbag, датчик удара]
     legal_basis: ["lv-pyrotechnics:Art. 12(9)"]
+
+  - id: airbag-electronics
+    name: Airbag control units and crash sensors
+    verdict: review
+    note: Electronics without a pyrotechnic charge, so not covered by the airbag ban. Check that the listing does not
+      also include the airbag or pretensioner itself (photos, "with airbag", kit/set).
+    terms: *airbag_electronics
+    legal_basis: []
 
   - id: pyrotechnic-pretensioner
     name: Seat-belt pretensioners
