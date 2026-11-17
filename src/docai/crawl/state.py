@@ -222,6 +222,12 @@ def record_upload(run_id: int, u: dict, data: bytes, content_type: str,
         return FetchOutcome("uploaded", snap, True)
 
 
+def last_error(url_id: int) -> str | None:
+    with conn() as c:
+        r = c.execute("SELECT last_error FROM crawl.urls WHERE id=%s", (url_id,)).fetchone()
+    return r and r["last_error"]
+
+
 # ── status views (CLI + MCP) ──
 def status_by_source() -> list[dict]:
     with conn() as c:

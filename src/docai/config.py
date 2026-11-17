@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://docai:docai@localhost:5433/docai"
     embed_url: str = "http://localhost:8080"
     gotenberg_url: str = "http://localhost:3000"
+    browser_url: str = "http://localhost:11235"      # Crawl4AI (headless Chromium) for `fetch: browser|auto` sources
+    browser_token: str = "docai-internal-browser"    # its CRAWL4AI_API_TOKEN (docker-compose.yml sets both)
     embed_model: str = "BAAI/bge-m3"
     embed_batch: int = 16
     files_dir: Path = Path("data/files")

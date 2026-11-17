@@ -15,8 +15,10 @@ from psycopg.types.json import Jsonb
 
 from . import embed, files
 from .config import settings
-from .crawl import state
+from .crawl import discover, state
+from .crawl.browser import fetcher_for
 from .crawl.fetcher import Fetcher
+from .crawl.urls import normalize
 from .db import conn
 from .model import flatten, structure_hash
 from .pages import map_pages, pdf_pages
@@ -29,14 +31,44 @@ DEF_TERM = re.compile(r"^\s*[‘'“\"«„]([^’'”\"»“]{1,100})[’'”\"
 DEF_DASH = re.compile(r"^\s*([^—–:;]{2,90}?)\s+[—–]\s")                  # LV: patērētājs — fiziskā persona …
 
 
-def load_manifest(path: Path | None = None) -> list[dict]:
+def load_manifest(path: Path | None = None, discovered: bool = True) -> list[dict]:
+    """sources.yaml, plus the pages `mode: crawl` sources found (crawl.discovered) unless discovered=False."""
     p = path or settings().manifest
     data = yaml.safe_load(Path(p).read_text()) or {}
     entries = data.get("sources", data) if isinstance(data, dict) else data
     ids = [e["id"] for e in entries]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate source ids in manifest")
+    if discovered and any(e.get("mode") == "crawl" for e in entries):
+        try:
+            entries = entries + [k for k in discover.children(entries) if k["id"] not in set(ids)]
+        except Exception as e:                  # no database (tests, first run): manifest only
+            log.debug("discovered sources not loaded: %s", e)
     return entries
+
+
+def entry_for_url(url: str, source_id: str | None = None, create: bool = True) -> dict | None:
+    """The source a captured page belongs to: by id, by its URL (manifest or discovered), or as a new child of
+    the crawl source whose site it is on (only recorded when `create`)."""
+    entries = load_manifest()
+    if source_id:
+        return next((e for e in entries if e["id"] == source_id), None)
+    n = normalize(url)
+    for e in entries:
+        if e.get("url") and normalize(e["url"]) == n:
+            return e
+    for e in entries:
+        if e.get("mode") == "crawl" and discover.covers(e, url):
+            if not create:
+                return discover.child_entry(e, n, discover.child_id(e["id"], n), None)
+            return discover.add_child(e, url)
+    return None
+
+
+def takes_uploads(entry: dict) -> bool:
+    """Uploaded/captured files are accepted for manual sources and for web pages (marketplace terms), never for
+    laws fetched from their official sites."""
+    return entry.get("mode") == "manual" or entry.get("site") == "webdoc"
 
 
 def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigger: str = "manual",
@@ -49,6 +81,7 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
     stats = _new_stats()
     base = state.schedule_seconds(entry.get("schedule"))
     own_fetcher = fetcher is None
+    http = getter = None
     try:
         snaps: dict[str, dict[str, tuple[int | None, bool]]] = {}
         if entry.get("mode") == "manual":
@@ -56,17 +89,26 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
             if not snaps:
                 stats["errors"].append("manual source: no uploaded file yet (docai upload ID FILE)")
         else:
-            fetcher = fetcher or Fetcher()
+            http = fetcher or Fetcher()
+            getter = fetcher_for(entry, http)
             for t in reader.targets(entry):
                 u = state.ensure_url(entry["id"], t.url, t.role, t.language)
-                out = state.fetch_url(fetcher, run_id, u, base, reader.clean_hash, force=force,
+                out = state.fetch_url(getter, run_id, u, base, reader.clean_hash, force=force,
                                       respect_robots=entry.get("respect_robots", True),
                                       fetch_as=t.fetch, headers=t.headers)
                 stats[out.result] = stats.get(out.result, 0) + 1
                 if out.result in ("new", "changed"):
                     stats["fetched"] += 1
+                if out.result in ("blocked", "failed"):
+                    err = state.last_error(u["id"])
+                    stats["errors"].append(f"{t.url}: {err or out.result}")
+                if out.snapshot_id is None and out.result in ("blocked", "failed"):
+                    snaps.update(_latest_uploads(entry["id"]))      # a page sent by hand is still current
+                    continue
                 snaps.setdefault(t.language, {})[t.role] = (out.snapshot_id, out.changed)
         _process(entry, reader, snaps, stats, reparse or rebuild, do_embed, rebuild)
+        if entry.get("mode") == "crawl" and not rebuild:
+            _discover(entry, getter, http, snaps, stats, force, reparse, do_embed)
         status = "partial" if stats["errors"] or stats["failed"] or stats["blocked"] else "ok"
         state.finish_run(run_id, stats, status)
     except Exception as e:
@@ -74,9 +116,56 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
         state.finish_run(run_id, stats, "failed", f"{type(e).__name__}: {e}")
         raise
     finally:
-        if own_fetcher and fetcher is not None:
-            fetcher.close()
+        if getter is not None and getter is not http:
+            getter.close()
+        if own_fetcher and http is not None:
+            http.close()
     return {"source": entry["id"], "run": run_id, **stats}
+
+
+def _discover(entry, getter, http, snaps, stats, force, reparse, do_embed) -> None:
+    """Read the start pages' links, store the legal ones as child sources and ingest them (depth 2: also the
+    links on those pages)."""
+    max_pages, depth = discover.limits(entry)
+    own = normalize(entry["url"]) if entry.get("url") else None
+    others = {normalize(e["url"]) for e in load_manifest(discovered=False) if e.get("url") and e["id"] != entry["id"]}
+    found: dict[str, str] = {}
+    complete = True
+
+    def read(page: str) -> bytes | None:
+        if own and normalize(page) == own:      # the source's own page was just fetched
+            snap = next((r.get("html", (None,))[0] for r in snaps.values()), None)
+            return _snapshot_bytes(snap)
+        r = getter.get(page, respect_robots=entry.get("respect_robots", True))
+        if r.result != "ok":
+            stats["errors"].append(f"discovery {page}: {r.error or r.result}")
+        return r.data if r.result == "ok" else None
+
+    pages = discover.start_pages(entry)
+    for level in range(depth):
+        nxt = []
+        for page in pages:
+            data = read(page)
+            if data is None:
+                complete = complete and level > 0
+                continue
+            for url, text in discover.legal_links(data, page, entry):
+                if url == own or url in others or url in found or len(found) >= max_pages:
+                    continue
+                found[url] = text
+                nxt.append(url)
+        pages = nxt
+    children = discover.record(entry, list(found.items()), complete)
+    stats["discovered"] = len(children)
+    stats["children"] = {}
+    for child in children:
+        try:
+            r = ingest_entry(child, force=force, reparse=reparse, trigger="discovered", do_embed=do_embed,
+                             fetcher=http)
+            stats["children"][child["id"]] = {k: r[k] for k in ("new", "changed", "unchanged", "blocked", "versions")
+                                              if r.get(k)} or {"not_due": True}
+        except Exception as e:
+            stats["errors"].append(f"{child['id']}: {type(e).__name__}: {e}")
 
 
 def _new_stats() -> dict:
@@ -332,4 +421,5 @@ def embed_pending() -> dict:
         total["reused"] += r["reused"]
     _drop_rebuilt()
     embed._link_equivalents(None)
+    embed.refresh_centroids()
     return total

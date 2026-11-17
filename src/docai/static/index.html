@@ -62,6 +62,9 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 14px; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .sendbox { margin-bottom: 14px; } .sendbox p { margin: 6px 0 10px; max-width: 70ch; }
+  a.bm { cursor: grab; font-weight: 600; text-decoration: none; }
+  #capbody .card { max-width: 760px; } #capbody select { font: inherit; max-width: 100%; margin: 8px 0; }
   .notice { color: var(--warn); border: 1px solid currentColor; border-left-width: 4px; border-radius: 8px;
             padding: 8px 12px; font-size: 14px; overflow-wrap: anywhere; }
   .diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -402,7 +405,19 @@
   </section>
 
   <section id="docs"><div class="scroll"><table id="dtable"></table></div></section>
-  <section id="crawl"><div class="scroll"><table id="ctable"></table></div><h3>Problems</h3><div id="cproblems"></div></section>
+  <section id="crawl">
+    <div class="card sendbox">
+      <b>Send to docai</b>
+      <p class="meta">For marketplace pages a site won't let the crawler fetch (bot checks): drag this button to your
+        bookmarks bar, open the page in your browser, and click the bookmark. docai opens with the page; check the
+        source and save. It becomes a new version with changes tracked, like a crawled page.</p>
+      <a class="small bm" id="bookmarklet" href="#" title="Drag to the bookmarks bar">Send to docai</a>
+    </div>
+    <div class="scroll"><table id="ctable"></table></div><h3>Problems</h3><div id="cproblems"></div></section>
+  <section id="capture">
+    <h3>Save a page sent from your browser</h3>
+    <div id="capbody"><p class="meta">Loading…</p></div>
+  </section>
   <section id="changes">
     <div class="row"><label>Status <select id="chstatus"><option value="new">New</option><option value="">All</option>
       <option value="accepted">Accepted</option><option value="ignored">Ignored</option></select></label></div>
@@ -542,6 +557,8 @@ function show(id) {
 }
 function route() {
   const h = location.hash.slice(1);
+  const cap = h.match(/^capture\/([\w-]+)$/);
+  if (cap) { show("capture"); openCapture(cap[1]); return; }
   const m = h.match(/^doc\/(\d+)(?:\/c\/(\d+))?(?:\?(.*))?$/);
   if (m) {
     show("reader");
@@ -1233,7 +1250,7 @@ loaders.crawl = async () => {
     ["Schedule", r => r.mode === "manual" ? `manual upload` : esc(r.schedule || "manual")],
     ["Last run", r => r.mode === "manual"
       ? (r.documents ? `${fmt(r.last_loaded)}<div class="ok">uploaded · ${r.documents} doc${r.documents === 1 ? "" : "s"}</div>`
-        : `<span class="warn" title="This site blocks automated access, so it is not fetched. Save the page or PDF and run: docai upload ${esc(r.source)} FILE --lang xx --url ORIGINAL_URL">awaiting upload</span>`)
+        : `<span class="warn" title="This site blocks automated access, so it is not fetched. Open the page in your browser and use the Send to docai button above (or: docai upload ${esc(r.source)} FILE --url ORIGINAL_URL)">awaiting upload</span>`)
       : r.last_run ? `${fmt(r.last_run)}<div class="${r.last_run_status === "ok" ? "ok" : "warn"}">${esc(r.last_run_status)}</div>` : "—"],
     ["URLs", r => r.urls], ["Due", r => r.due],
     ["Problems", r => r.problems ? `<span class="bad">${r.problems}</span>` : "0"],
@@ -1244,6 +1261,53 @@ loaders.crawl = async () => {
     <div class="meta">${/^https?:/.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : esc(p.url)}</div>
     <div>${esc(p.last_error || "")}</div></div>`).join("") : `<p class="empty">No failed or blocked URLs.</p>`;
 };
+
+// ── Send to docai (bookmarklet → POST /capture → #capture/<token>) ──
+function bookmarklet() {
+  const target = new URL("/capture", location.origin).href;
+  const js = `(()=>{const f=document.createElement('form');f.method='POST';f.action=${JSON.stringify(target)};` +
+    `f.target='_blank';f.acceptCharset='utf-8';f.style.display='none';` +
+    `for(const[k,v]of[['url',location.href],['title',document.title],` +
+    `['html','<!DOCTYPE html>'+document.documentElement.outerHTML]]){const t=document.createElement('textarea');` +
+    `t.name=k;t.value=v;f.appendChild(t)}document.body.appendChild(f);f.submit();f.remove()})()`;
+  return "javascript:" + js;
+}
+$("#bookmarklet").href = bookmarklet();
+$("#bookmarklet").onclick = e => { e.preventDefault(); alert("Drag this button to your bookmarks bar, then click it on the page you want to send."); };
+
+async function openCapture(token) {
+  const box = $("#capbody");
+  box.innerHTML = `<p class="meta">Loading…</p>`;
+  let c;
+  try { c = await api(`/api/capture/${token}`); }
+  catch (err) { box.innerHTML = `<p class="bad">${esc(err.message)}</p>`; return; }
+  const kb = c.bytes < 1024 ? "<1" : Math.round(c.bytes / 1024);
+  const opts = c.sources.map(s => `<option value="${esc(s.id)}">${esc(s.id)}${s.title ? " — " + esc(s.title) : ""}</option>`).join("");
+  box.innerHTML = `<div class="card">
+    <b>${esc(c.title || "(no title)")}</b>
+    <div class="meta"><a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.url)}</a> · ${kb} KB</div>
+    <p>${c.source ? (c.source.ok ? `Saves to <b>${esc(c.source.id)}</b>${c.source.title ? " (" + esc(c.source.title) + ")" : ""}.`
+        : `<span class="bad">${esc(c.source.id)} is a law fetched from its official site and takes no captures.</span>`)
+      : `<span class="warn">No source has this address yet.</span> Pick the source it belongs to:`}</p>
+    <label class="meta">Source <select id="capsrc">${c.source?.ok ? `<option value="">${esc(c.source.id)} (matched)</option>` : ""}${opts}</select></label>
+    <div><button class="small" id="capsave">Save</button> <span id="capmsg" class="meta"></span></div></div>`;
+  if (!c.source?.ok && !c.sources.length) $("#capsave").disabled = true;
+  $("#capsave").onclick = async () => {
+    $("#capsave").disabled = true;
+    $("#capmsg").textContent = "Saving and indexing…";
+    const source_id = $("#capsrc").value || null;
+    try {
+      const r = await api(`/api/capture/${token}`, {method: "POST", body: JSON.stringify({source_id})});
+      const what = r.versions ? `new version saved` : r.unchanged ? `same as the stored version (nothing new)` : `saved`;
+      $("#capmsg").innerHTML = `<span class="ok">${esc(r.source)}: ${what}.</span> ` +
+        (r.errors?.length ? `<span class="warn">${esc(r.errors.join("; "))}</span> ` : "") +
+        `<a href="#crawl">Crawl status</a> · <a href="#docs">Documents</a>`;
+    } catch (err) {
+      $("#capsave").disabled = false;
+      $("#capmsg").innerHTML = `<span class="bad">${esc(err.message)}</span>`;
+    }
+  };
+}
 
 // ── changes ──
 loaders.changes = async () => {

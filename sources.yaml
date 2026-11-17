@@ -2,7 +2,14 @@
 #
 # id:         stable id used everywhere (search scope, citations, crawl state)
 # site:       reader: eurlex | likumilv | riigiteataja | webdoc
-# mode:       fetch (known URLs) | crawl (discover links; later) | manual (upload files)
+# mode:       fetch (known URLs) | crawl (url + the legal pages it links to; see `discover:`) | manual (upload files)
+# fetch:      http (default) | browser (headless Chromium via the crawl4ai service, for JavaScript pages)
+#             | auto (plain HTTP, the browser only when HTTP is refused or gets a script-only page).
+#             robots.txt is always respected; bot challenges (CAPTCHA, Cloudflare, DataDome) are not bypassed:
+#             such pages show as blocked and are sent from your own browser (Send to docai button in the web app).
+# discover:   (mode: crawl) from: [start pages, default url], within: /path-prefix, follow: regex (default: terms,
+#             policy, privacy, regulamin, załącznik, noteikumi, taisyklės, …), max_pages: 30, depth: 1.
+#             Each page found becomes a source `<id>--<page>` with this entry's tags + from:<id>.
 # schedule:   hourly | daily | weekly | monthly | 12h | 3d   (used by the scheduler, step 5)
 # languages:  language versions to store (EUR-Lex: en, lv, lt, et, pl ...)
 # parts:      optional: art:1-50, chapter:III, annex:I-III, recitals  (omit = whole act; art:1-20 includes 2a, 3k)
@@ -323,12 +330,18 @@ sources:
     schedule: weekly
     tags: [topic:vehicle, topic:banned-goods]
 
-  # ── Marketplace terms (sites block automated access → mode: manual; save the page and `docai upload`) ──
+  # ── Marketplace terms ──
+  # Allegro: robots.txt allows /regulamin, but the site answers crawlers (plain HTTP and headless browser) with a
+  # DataDome CAPTCHA, so runs end `blocked` until a page is sent with the Send to docai button; pages sent from
+  # under /regulamin become children of allegro-regulamin automatically.
   - id: allegro-regulamin
     site: webdoc
-    mode: manual
+    mode: crawl
+    fetch: browser
     title: Allegro Regulamin
     url: https://allegro.pl/regulamin
+    discover: {within: /regulamin, max_pages: 40}
+    schedule: weekly
     language: pl
     jurisdiction: platform:allegro
     doc_type: terms
@@ -336,14 +349,17 @@ sources:
 
   - id: allegro-zalacznik-1
     site: webdoc
-    mode: manual
+    fetch: browser
     title: Allegro Załącznik 1 (towary zabronione)
     url: https://allegro.pl/regulamin/pl/zalacznik-nr-1-towary-zabronione
+    schedule: weekly
     language: pl
     jurisdiction: platform:allegro
     doc_type: policy
     tags: [role:seller, marketplace:allegro, topic:banned-goods]
 
+  # eBay's robots.txt forbids automated access without express permission: never fetched; send the page with the
+  # Send to docai button (or upload_document / docai upload).
   - id: ebay-vehicle-parts-policy
     site: webdoc
     mode: manual
@@ -354,10 +370,15 @@ sources:
     doc_type: policy
     tags: [role:seller, marketplace:ebay, topic:banned-goods]
 
+  # Ovoko's marketplace (rrr.lt, EN version): terms of use + the privacy policy and chat terms linked from the home page.
   - id: ovoko-terms
     site: webdoc
-    mode: manual
-    title: Ovoko Terms of Service
+    mode: crawl
+    fetch: auto
+    title: Ovoko Terms of Use
+    url: https://rrr.lt/en/terms-of-use
+    discover: {from: [https://rrr.lt/en], within: /en/, max_pages: 10}
+    schedule: weekly
     language: en
     jurisdiction: platform:ovoko
     doc_type: terms

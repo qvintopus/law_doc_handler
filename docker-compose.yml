@@ -9,6 +9,8 @@ x-docai: &docai
     DOCAI_DATABASE_URL: postgresql://docai:docai@postgres:5432/docai
     DOCAI_EMBED_URL: http://embeddings:80
     DOCAI_GOTENBERG_URL: http://gotenberg:3000
+    DOCAI_BROWSER_URL: http://crawl4ai:11235
+    DOCAI_BROWSER_TOKEN: ${DOCAI_BROWSER_TOKEN:-docai-internal-browser}
     DOCAI_FILES_DIR: /data/files
   volumes:
     - ./data/files:/data/files
@@ -61,6 +63,18 @@ services:
   gotenberg:
     image: gotenberg/gotenberg:8
     ports: ["127.0.0.1:3001:3000"]
+
+  # Headless Chromium for `fetch: browser` sources (pages that need JavaScript). Crawl4AI's REST API: POST /crawl.
+  # robots.txt is checked by docai before every request; no stealth/anti-bot features are used.
+  crawl4ai:
+    image: unclecode/crawl4ai:0.9.5
+    shm_size: 1g
+    environment:
+      # Crawl4AI only listens beyond loopback with a token; only docai (and 127.0.0.1) can reach it anyway.
+      CRAWL4AI_API_TOKEN: ${DOCAI_BROWSER_TOKEN:-docai-internal-browser}
+      CRAWL4AI_NO_CLOUD_NOTICE: "1"
+    mem_limit: 4g
+    ports: ["127.0.0.1:11235:11235"]
 
 volumes:
   pgdata:

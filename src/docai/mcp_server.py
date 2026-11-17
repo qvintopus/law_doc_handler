@@ -20,8 +20,9 @@ docai reader, scrolled to the clause). Give the user the online link (or the upl
 `equivalents` on a result is the same rule in the other layer: the national clause transposing an EU provision, or
 the EU provision a national clause implements. When answering about an EU directive, also cite the national
 equivalent (and the reverse). `get_definition` searches other languages too and lists national law first.
-Marketplace terms that can't be fetched (mode: manual in crawl_status, 0 documents) can be loaded with
-`upload_document` from text the user gives you.
+Marketplace terms are crawled with a browser where the site allows it; pages a site blocks (crawl_status: manual,
+or blocked) can be loaded with `upload_document` from text the user gives you, or by the user with the
+"Send to docai" button in the docai web app.
 Drafting: list_templates → get_template (schema, instructions, legal basis) → search for supporting clauses →
 render_template with values + cited_clause_ids. Output is always a draft for lawyer review."""
 
@@ -221,19 +222,20 @@ MAX_UPLOAD = 10 * 1024 * 1024
 @_tool
 def upload_document(source_id: str, content: str, filename: str, original_url: str | None = None,
                     encoding: Literal["text", "base64"] = "text", language: str | None = None) -> str:
-    """Load a document for a manual source (marketplace terms that can't be fetched automatically, e.g.
-    allegro-regulamin, ebay-vehicle-parts-policy, ovoko-terms; see crawl_status for which are 'manual' and empty).
+    """Load a document for a marketplace/web source whose site blocks automated access (e.g. allegro-regulamin,
+    ebay-vehicle-parts-policy; crawl_status shows them as manual or blocked) or any manual source.
     content: the page's HTML or text (encoding="text"), or a PDF as base64 (encoding="base64").
     filename sets the type: .html, .txt/.md or .pdf. original_url: where it was copied from, used for citations.
     Same content again changes nothing; new content becomes a new version and shows up in list_changes."""
     import base64
 
-    from .ingest import load_manifest, upload_bytes
+    from .ingest import load_manifest, takes_uploads, upload_bytes
     entry = next((e for e in load_manifest() if e["id"] == source_id), None)
     if entry is None:
         raise ValueError(f"unknown source id {source_id}")
-    if entry.get("mode") != "manual":
-        raise ValueError(f"{source_id} is fetched automatically; only mode: manual sources take uploads")
+    if not takes_uploads(entry):
+        raise ValueError(f"{source_id} is a law fetched from its official site; uploads are for manual and web "
+                         "(marketplace) sources")
     data = base64.b64decode(content) if encoding == "base64" else content.encode("utf-8")
     if len(data) > MAX_UPLOAD:
         raise ValueError(f"too large ({len(data)} bytes, max {MAX_UPLOAD})")

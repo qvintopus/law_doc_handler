@@ -104,7 +104,29 @@ def embed_document(doc_id: int) -> dict:
         n += len(chunk)
         log.info("embedded %d/%d clauses of doc %s", n, len(rest), doc_id)
     _link_equivalents(doc_id)
+    refresh_centroids()
     return {"embedded": n, "reused": len(done)}
+
+
+def refresh_centroids() -> dict:
+    """Mean vector of current retrieval units per language and overall ('') for search.CENTER. Never fails."""
+    try:
+        with conn() as c:
+            if not c.execute("SELECT to_regclass('vector.centroids') IS NOT NULL AS ok").fetchone()["ok"]:
+                return {}
+            rows = c.execute(
+                """SELECT coalesce(d.language, '') AS language, avg(e.embedding) AS embedding, count(*) AS n
+                   FROM vector.embeddings e JOIN clause.clauses c ON c.id = e.clause_id
+                   JOIN source.documents d ON d.id = c.doc_id
+                   WHERE c.is_unit AND d.valid_to IS NULL GROUP BY ROLLUP (d.language)""").fetchall()
+            c.execute("DELETE FROM vector.centroids")
+            for r in rows:
+                c.execute("INSERT INTO vector.centroids (language, embedding, n) VALUES (%s, %s, %s)",
+                          (r["language"], r["embedding"], r["n"]))
+            return {r["language"] or "all": r["n"] for r in rows}
+    except Exception as e:
+        log.warning("centroids not refreshed: %s", e)
+        return {}
 
 
 def _link_equivalents(doc_id: int | None) -> None:

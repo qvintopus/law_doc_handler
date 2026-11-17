@@ -35,8 +35,8 @@ later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the
 | Command | What it does |
 |---|---|
 | `docai ingest [--only ID] [--force] [--reparse] [--rebuild] [--no-embed]` | Fetch → parse → new version only if the text changed → embed. `--rebuild` re-parses in place after a parser change |
-| `docai upload ID FILE [--lang pl] [--url ORIGINAL]` | Ingest a saved page/PDF for a `mode: manual` source |
-| `docai embed` | Embed clauses without vectors |
+| `docai upload ID FILE [--lang pl] [--url ORIGINAL]` | Ingest a saved page/PDF for a manual or web (`webdoc`) source |
+| `docai embed [--centroid]` | Embed clauses without vectors (`--centroid`: only recompute the mean vectors used by search) |
 | `docai search "…" [--source ID] [--within ID:PATH] [--lang lv] [--as-of DATE]` | Search from the terminal |
 | `docai crawl status` / `failed` / `due` / `runs` | Crawl state per source and URL |
 | `docai changes` | Detected changes between versions, awaiting review |
@@ -44,7 +44,7 @@ later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the
 | `docai worker` | Scheduler + jobs (tick every 10 min, nightly eval 03:30) |
 | `docai notices` | Change / failure notices sent (webhook / e-mail, see `.env.example`) |
 | `docai templates sync` / `list` / `render ID values.json [--cite ID]` | Templates and drafts |
-| `docai eval [--mode keyword --mode semantic --mode hybrid]` | Golden-set retrieval quality (tests/golden.yaml) |
+| `docai eval [--mode hybrid] [--url URL] [--set center=0,0.3 --set rare_df=0,25]` | Golden-set retrieval quality (tests/golden.yaml); `--set` sweeps search knobs |
 | `docai check-listing "title" [--description …] [--marketplace allegro]` | Listing vs banned/restricted rules (rules.yaml) + related clauses |
 | `docai serve` / `docai mcp` | REST API / MCP server |
 
@@ -64,10 +64,24 @@ negotiation; the newest consolidated version is looked up on its SPARQL endpoint
 
 Lithuanian e-TAR is behind a Cloudflare challenge: use `webdoc` + `docai upload` for LT acts.
 
-Allegro, eBay and Ovoko are `mode: manual` (checked 16 Nov 2026): Allegro answers 403 / stalls automated requests
-(its robots.txt would allow `/regulamin`), eBay's robots.txt forbids automated access without express permission,
-and Ovoko (about.ovoko.com, rrr.lt) is behind a Cloudflare challenge. Save the page (or PDF) in a browser and run
-`docai upload`.
+### Marketplace terms: browser crawler, discovery and the Send to docai button
+
+`fetch: browser` / `fetch: auto` sources are loaded through **Crawl4AI** (the `crawl4ai` compose service, headless
+Chromium), so pages that build their text with JavaScript work. `mode: crawl` also follows the legal links on the
+source's page (terms, policies, privacy, regulamin/załączniki, noteikumi, taisyklės, …; `discover:` in
+sources.yaml) and keeps each page found as its own source `<id>--<page>`, versioned and diffed like any other.
+
+docai identifies itself and respects robots.txt; it does not try to get past bot checks (no stealth browser, CAPTCHA
+solving or proxies). Sites that challenge crawlers show up as **blocked** in the Crawl tab, with the reason. As of
+17 Nov 2026: Allegro answers with a DataDome CAPTCHA, Ovoko's rrr.lt with a Cloudflare challenge, and eBay's
+robots.txt forbids automated access (eBay stays `mode: manual`).
+
+For those, use **Send to docai** (Crawl tab): drag the button to the bookmarks bar, open the page in your own
+browser and click it. docai opens with the page, matched to its source by address (a page under a crawl source's
+site becomes a new child source), and saves it on confirmation. The bookmarklet holds no key: `/capture` only keeps
+the page for 15 minutes until you save it in the web app. A page sent by hand also feeds discovery, so sending
+Ovoko's terms lists its privacy policy and chat terms as sources to send next. From Claude, `upload_document` does
+the same with text you give it; from the shell, `docai upload`.
 
 ## Provenance and the reader
 
@@ -122,7 +136,13 @@ When meaning search is down, Smart falls back to word matching and says so.
 **Synonyms across languages** (`synonyms.yaml`): a query word in a group is matched as all of the group's terms,
 counted as one word, so `airbags` also finds the Latvian law's *drošības spilvenu*. Results list them under
 `synonyms` and the UI shows them as “Same as” chips and highlights them. Add a group when a key term is missing; keep
-groups to true equivalents. A question in Latvian ranks Latvian law slightly higher (`NATIONAL_LAW_WEIGHT`). Measure with `docai eval` locally, or `docai eval --url https://host` against a running
+groups to true equivalents. A question in Latvian ranks Latvian law slightly higher (`NATIONAL_LAW_WEIGHT`).
+
+**Lookups and hubs** (`search.py`): a query of one to three words that are all rare in the corpus (`RARE_DF`, e.g.
+*autokapsēta*) is treated as a lookup, and the clauses that contain the word lead. Meaning search subtracts a share
+(`CENTER`) of the mean clause vector from the question (`vector.centroids`, refreshed after embedding or with
+`docai embed --centroid`). That lowers passages that are close to every question, such as the sanctions annexes'
+tariff tables. Measure with `docai eval` locally, or `docai eval --url https://host` against a running
 server (e.g. the GPU machine, which has every embedding).
 
 **EU provision ↔ national law** (`clause.equivalents`, `docai equivalents [--check]`): a national law that says it

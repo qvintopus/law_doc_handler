@@ -94,3 +94,30 @@ def test_synonym_expand_whole_term():
     assert "patērētājs" in expand("consumer")
     assert "consumer" in expand("patērētājs")
     assert expand("brake disc") == ["brake disc"]
+
+
+def test_centred_query_ranks_like_hub_penalty():
+    """Searching with q − λ·c orders clauses exactly like cos(q, x) − λ·(x · c)."""
+    import numpy as np
+    from docai.search import centered
+    rng = np.random.default_rng(1)
+    unit = lambda v: v / np.linalg.norm(v)
+    xs = [unit(rng.normal(size=16)) for _ in range(40)]
+    c = np.mean(xs, axis=0)
+    q = unit(rng.normal(size=16))
+    lam = 0.6
+    qc = centered(q, c, lam)
+    by_centred = sorted(range(40), key=lambda i: -float(qc @ xs[i]) / np.linalg.norm(qc))
+    by_penalty = sorted(range(40), key=lambda i: -(float(q @ xs[i]) - lam * float(xs[i] @ c)))
+    assert by_centred == by_penalty
+    assert centered(q, None, lam) is q and centered(q, c, 0) is q
+
+
+def test_lookup_is_a_few_rare_words():
+    from docai.search import is_lookup
+    assert is_lookup([3], 25)                  # 'autokapsēta'
+    assert is_lookup([3, 12], 25)
+    assert not is_lookup([3, 400], 25)         # one common word → a question, not a lookup
+    assert not is_lookup([0], 25)              # unknown word: nothing to look up
+    assert not is_lookup([1, 1, 1, 1], 25)     # long queries are questions
+    assert not is_lookup([3], 0)               # switched off

@@ -9,6 +9,7 @@ import time
 from datetime import date
 from typing import Literal
 
+import numpy as np
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
 
@@ -180,6 +181,19 @@ NATIONAL_LAW_WEIGHT = 1.2
 # lending from more than the top 10 adds noise. With it, NATIONAL_LAW_WEIGHT no longer changes the scores (kept).
 EQUIV_SHARE = 0.25
 EQUIV_FROM_TOP = 10      # only the strongest hits lend
+
+# Hub correction. Some clauses are close to almost any question in meaning space: long lists such as the sanctions
+# annexes' tariff tables come up for "P1 kategorijas pirotehniskie izstrādājumi … nospriegošanas sistēmas". Ranking
+# by cos(q, x) − CENTER·(x · centroid) lowers what is close to everything; it is the same ranking as searching with
+# q − CENTER·centroid, so it costs nothing (vector.centroids, refreshed after embedding).
+# Local data (30% embedded): 0 → 0.3 MRR 0.779 → 0.798, recall unchanged; 0.6 loses a top-5 hit. Re-check on full data
+# with `docai eval --url … --set center=0,0.2,0.3,0.4`.
+CENTER = 0.3
+# A short query whose words are all rare ("autokapsēta") is a lookup: the clause that contains the word is the answer
+# and the meaning model is guessing. Then word matches count LOOKUP_KEYWORD_WEIGHT instead of KEYWORD_WEIGHT.
+RARE_DF = 25             # a word is rare when at most this many clauses contain it (0 = off)
+LOOKUP_MAX_WORDS = 3
+LOOKUP_KEYWORD_WEIGHT = 1.0
 
 _LV_CHARS = set("āčēģīķļņšūž")
 _LV_WORDS = {"kas", "ir", "vai", "par", "uz", "ar", "kā", "kad", "kur", "drīkst", "jā", "nav", "var", "tiesības", "likums"}
@@ -372,6 +386,20 @@ def citation(r: dict) -> str:
     return f"{r.get('short_title') or r.get('external_id') or r.get('title', '')[:60]} {r['path']}{page}"
 
 
+_centroids: dict = {"at": 0.0, "by_lang": {}}
+
+
+def centroid(c, languages: list[str] | None):
+    """Mean clause vector for a one-language scope, else over all languages (cached for 10 minutes)."""
+    if time.monotonic() - _centroids["at"] > 600:
+        have = c.execute("SELECT to_regclass('vector.centroids') IS NOT NULL AS ok").fetchone()["ok"]
+        _centroids["by_lang"] = {r["language"]: r["embedding"] for r in
+                                 c.execute("SELECT language, embedding FROM vector.centroids")} if have else {}
+        _centroids["at"] = time.monotonic()
+    lang = languages[0] if languages and len(languages) == 1 else ""
+    return _centroids["by_lang"].get(lang, _centroids["by_lang"].get(""))
+
+
 def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[int]:
     """Nearest clauses by meaning, best first."""
     c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
@@ -390,10 +418,12 @@ def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[int]:
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
            level: Literal["clause", "document"] = "clause", limit: int = 10,
            collapse_languages: bool = True, client: str = "api", keyword_weight: float | None = None,
-           refine: str | None = None, strictness: float = 0.0) -> dict:
+           refine: str | None = None, strictness: float = 0.0, center: float | None = None,
+           rare_df: int | None = None) -> dict:
     """`strictness` (0..1) is how many of the free words a word match needs: 0 = any (rare words weigh most),
     1 = all. `query` understands the query language above; `refine` narrows the same results further: every word in it
-    must appear (in any word form), plus its phrases, exclusions and operators."""
+    must appear (in any word form), plus its phrases, exclusions and operators.
+    `keyword_weight`, `center` and `rare_df` override the tuned constants (used by `docai eval --set`)."""
     t0 = time.monotonic()
     scope = scope or Scope()
     pq, rq = parse_query(query), parse_query(refine or "")
@@ -459,11 +489,19 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                 [*cover_p, (" & " if st >= 1 else " | ").join(terms), *params,
                  total * st - 1e-6, pool_n]).fetchall()
             kw = 1.0 if mode == "keyword" else (KEYWORD_WEIGHT if keyword_weight is None else keyword_weight)
+            rare = RARE_DF if rare_df is None else rare_df
+            if mode == "hybrid" and rare and len(slots) <= LOOKUP_MAX_WORDS and kw < LOOKUP_KEYWORD_WEIGHT \
+                    and is_lookup(_own_dfs(c, slots), rare):
+                kw = LOOKUP_KEYWORD_WEIGHT
+                notes.append("Rare term: clauses containing the exact word are listed first.")
             for rank, r in enumerate(rows):
                 ranked[r["id"]] = ranked.get(r["id"], 0) + kw * (r["cover"] / total) / (60 + rank)
                 matched.setdefault(r["id"], []).append("keyword")
         if qv is not None:
-            for rank, cid in enumerate(_semantic_ids(c, qv, where, params, pool_n)):
+            lam = CENTER if center is None else center
+            cen = centroid(c, scope.language or pq.langs) if lam else None
+            sem_q = centered(qv, cen, lam)
+            for rank, cid in enumerate(_semantic_ids(c, sem_q, where, params, pool_n)):
                 ranked[cid] = ranked.get(cid, 0) + 1 / (60 + rank)
                 matched.setdefault(cid, []).append("meaning")
 
@@ -527,6 +565,31 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             "understood": describe(pq) + [{"kind": "synonyms", "value": f"{x['word']} = " + ", ".join(x["also"])}
                                           for x in syn_used],
             "synonyms": syn_used, "refine_understood": describe(rq), "notes": notes, "ms": ms}
+
+
+def _own_dfs(c, slots) -> list[int]:
+    """How many clauses contain each word as typed (synonyms left out: 'autokapsēta' is rare even though its
+    synonym 'apstrādes uzņēmums' is common)."""
+    out = []
+    for x in slots:
+        toks = synonyms._W.findall(x.text.lower())
+        tsq = synonyms._own_tsq(toks[0]) if len(toks) == 1 else synonyms._tsq(toks)
+        out.append(c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit AND tsv @@ "
+                             "to_tsquery('simple', %s)", (tsq,)).fetchone()["n"])
+    return out
+
+
+def is_lookup(dfs: list[int], rare_df: int) -> bool:
+    """A few words, each found in at least one and at most `rare_df` clauses."""
+    return bool(rare_df) and 0 < len(dfs) <= LOOKUP_MAX_WORDS and all(0 < df <= rare_df for df in dfs)
+
+
+def centered(qv, cen, lam: float):
+    """q − λ·centroid: cosine search with it ranks like cos(q, x) − λ·(x · centroid)."""
+    if cen is None or not lam:
+        return qv
+    return (np.asarray(qv, dtype=np.float32) - lam * np.asarray(cen.to_numpy() if hasattr(cen, "to_numpy") else cen,
+                                                                       dtype=np.float32)).astype(np.float32)
 
 
 def _lend_to_equivalents(c, ranked: dict, matched: dict, where: str, params: list) -> None:

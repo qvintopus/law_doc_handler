@@ -3,8 +3,8 @@ import re
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from . import embed, files, links, mcp_server, templates, tools
@@ -23,7 +23,8 @@ async def lifespan(_app):
 
 app = FastAPI(title="docai", version="0.1.0", description="AI-oriented legal document database", lifespan=lifespan)
 app.router.routes.extend(_mcp_app.routes)
-app.add_middleware(ApiKeyMiddleware, open_paths={"/health", "/"})   # the UI page itself loads; its API calls need the key
+# the UI page itself loads (its API calls need the key); /capture only holds a page until it is confirmed in the UI
+app.add_middleware(ApiKeyMiddleware, open_paths={"/health", "/", "/capture"})
 app.add_middleware(links.RequestBaseMiddleware)                      # links in responses use the request's origin
 
 
@@ -36,6 +37,10 @@ class SearchRequest(BaseModel):
     collapse_languages: bool = True
     refine: str | None = None
     strictness: float = Field(0.0, ge=0, le=1)   # word matching: 0 = any word (default), 1 = all words
+    # tuning overrides for `docai eval --set` (leave unset)
+    center: float | None = Field(None, ge=0, le=2)
+    rare_df: int | None = Field(None, ge=0)
+    keyword_weight: float | None = Field(None, ge=0, le=5)
 
 
 class ClausesRequest(BaseModel):
@@ -73,7 +78,8 @@ def health():
 @app.post("/search")
 def search(req: SearchRequest):
     return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest",
-                        refine=req.refine, strictness=req.strictness)
+                        refine=req.refine, strictness=req.strictness, center=req.center, rare_df=req.rare_df,
+                        keyword_weight=req.keyword_weight)
 
 
 @app.post("/documents")
@@ -115,6 +121,83 @@ def get_context(clause_id: int):
 @app.get("/definitions")
 def get_definition(term: str, source_id: str | None = None):
     return tools.get_definition(term, Scope(source_ids=[source_id] if source_id else []))
+
+
+# ── Send to docai: a bookmarklet posts the page open in the user's browser (for sites that block crawlers) ──
+# The bookmarklet carries no key: POST /capture only parks the page (in memory, 15 minutes) and opens the web app at
+# #capture/<token>, where the signed-in user picks the source and saves it (GET/POST /api/capture/<token>).
+CAPTURE_MAX = 12 * 1024 * 1024
+CAPTURE_TTL = 15 * 60
+_pending: dict[str, dict] = {}
+
+
+def _prune(now: float) -> None:
+    for t in [t for t, v in _pending.items() if now - v["at"] > CAPTURE_TTL]:
+        _pending.pop(t, None)
+    while len(_pending) >= 8:                       # bounded: oldest goes first
+        _pending.pop(min(_pending, key=lambda t: _pending[t]["at"]))
+
+
+@app.post("/capture", include_in_schema=False)
+async def capture(request: Request):
+    import secrets
+    import time
+    from urllib.parse import parse_qs
+    if int(request.headers.get("content-length") or 0) > CAPTURE_MAX:
+        raise HTTPException(413, "page too large")
+    body = await request.body()
+    if len(body) > CAPTURE_MAX:
+        raise HTTPException(413, "page too large")
+    form = {k: v[0] for k, v in parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True).items()}
+    url, html = form.get("url", ""), form.get("html", "")
+    if not re.match(r"https?://", url) or not html.strip():
+        raise HTTPException(400, "expected url and html (use the Send to docai bookmarklet)")
+    now = time.monotonic()
+    _prune(now)
+    token = secrets.token_urlsafe(16)
+    _pending[token] = {"url": url, "title": form.get("title", "")[:300], "html": html, "at": now}
+    return RedirectResponse(f"/#capture/{token}", status_code=303)
+
+
+def _capture(token: str) -> dict:
+    import time
+    _prune(time.monotonic())
+    item = _pending.get(token)
+    if not item:
+        raise HTTPException(404, "this capture expired (15 minutes) or was already saved: send the page again")
+    return item
+
+
+@app.get("/api/capture/{token}")
+def capture_info(token: str):
+    from .ingest import entry_for_url, load_manifest, takes_uploads
+    item = _capture(token)
+    match = entry_for_url(item["url"], create=False)
+    options = [{"id": e["id"], "title": e.get("title"), "mode": e.get("mode", "fetch")}
+               for e in load_manifest() if takes_uploads(e)]
+    return {"url": item["url"], "title": item["title"], "bytes": len(item["html"].encode()),
+            "source": match and {"id": match["id"], "title": match.get("title"),
+                                 "ok": takes_uploads(match)}, "sources": options}
+
+
+class CaptureSave(BaseModel):
+    source_id: str | None = None
+    language: str | None = None
+
+
+@app.post("/api/capture/{token}")
+def capture_save(token: str, req: CaptureSave):
+    from .ingest import entry_for_url, takes_uploads, upload_bytes
+    item = _capture(token)
+    entry = entry_for_url(item["url"], req.source_id)
+    if entry is None:
+        raise HTTPException(404, "no source for this page: pick one, or add it to sources.yaml")
+    if not takes_uploads(entry):
+        raise HTTPException(400, f"{entry['id']} is a law fetched from its official site; captures are for web "
+                                 "and manual sources")
+    out = upload_bytes(entry, item["html"].encode(), "capture.html", req.language, item["url"])
+    _pending.pop(token, None)
+    return out
 
 
 @app.get("/crawl/status")

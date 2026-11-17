@@ -94,17 +94,24 @@ def ingest(manifest: Path = typer.Argument(None, help="sources.yaml (default: DO
 def upload(source_id: str, file: Path, language: Optional[str] = typer.Option(None, "--lang"),
            url: Optional[str] = typer.Option(None, help="original URL the file was saved from (for citations)"),
            no_embed: bool = False):
-    """Ingest a saved page or file for a source (mode: manual), e.g. a marketplace's terms saved as HTML/PDF."""
-    from .ingest import load_manifest, upload as up
+    """Ingest a saved page or file for a manual or web source, e.g. a marketplace's terms saved as HTML/PDF."""
+    from .ingest import load_manifest, takes_uploads, upload as up
     entry = next((e for e in load_manifest() if e["id"] == source_id), None)
     if entry is None:
         raise typer.BadParameter(f"unknown source id {source_id} (add it to sources.yaml first)")
+    if not takes_uploads(entry):
+        raise typer.BadParameter(f"{source_id} is a law fetched from its official site; uploads are for manual "
+                                 "and webdoc sources")
     _print(up(entry, file, language, url, do_embed=not no_embed))
 
 
 @app.command()
-def embed():
+def embed(centroid: bool = typer.Option(False, "--centroid", help="only recompute the mean vectors (search.CENTER)")):
     """Embed all current clauses that have no vector yet."""
+    if centroid:
+        from .embed import refresh_centroids
+        _print(refresh_centroids())
+        return
     from .ingest import embed_pending
     _print(embed_pending())
 
@@ -207,16 +214,28 @@ def eval_cmd(mode: list[str] = typer.Option(["keyword", "semantic", "hybrid"], "
              show_misses: bool = typer.Option(True),
              url: Optional[str] = typer.Option(None, "--url", help="Evaluate a running server instead of the local DB"),
              api_key: Optional[str] = typer.Option(None, "--api-key", envvar="DOCAI_API_KEY"),
-             strictness: float = typer.Option(0.0, "--strictness", min=0, max=1)):
+             strictness: float = typer.Option(0.0, "--strictness", min=0, max=1),
+             sets: list[str] = typer.Option(None, "--set", help="sweep tuning knobs: center=0,0.2,0.4  rare_df=0,25 "
+                                                                 "keyword_weight=0.1 (every combination is run)")):
     """Golden-set retrieval quality (recall@5/@10, MRR) per search mode."""
+    import itertools
     from .evaluate import run
+    knobs = {}
+    for x in sets or []:
+        k, _, v = x.partition("=")
+        if k not in ("center", "rare_df", "keyword_weight") or not v:
+            raise typer.BadParameter(f"--set {x}: use center=…, rare_df=… or keyword_weight=…")
+        knobs[k] = [int(y) if k == "rare_df" else float(y) for y in v.split(",")]
+    combos = [dict(zip(knobs, vals)) for vals in itertools.product(*knobs.values())] or [{}]
     for m in mode:
-        r = run(m, url=url, api_key=api_key, strictness=strictness)
-        typer.secho(f"{m:9s} questions={r['questions']} recall@5={r['recall@5']} recall@10={r['recall@10']} "
-                    f"mrr={r['mrr']}", bold=True)
-        if show_misses:
-            for x in r["misses"]:
-                typer.echo(f"   miss: {x['q']}  expected {x['expect']}  got {x['top']}")
+        for tune in combos:
+            r = run(m, url=url, api_key=api_key, strictness=strictness, tune=tune)
+            label = " ".join(f"{k}={v}" for k, v in tune.items())
+            typer.secho(f"{m:9s} {label} questions={r['questions']} recall@5={r['recall@5']} "
+                        f"recall@10={r['recall@10']} mrr={r['mrr']}", bold=True)
+            if show_misses:
+                for x in r["misses"]:
+                    typer.echo(f"   miss: {x['q']}  expected {x['expect']}  got {x['top']}")
 
 
 @app.command()
