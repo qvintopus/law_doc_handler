@@ -18,7 +18,7 @@ import yaml
 from docxtpl import DocxTemplate
 from psycopg.types.json import Jsonb
 
-from . import files
+from . import files, links
 from .config import settings
 from .db import conn
 from .tools import get_clauses
@@ -142,7 +142,7 @@ def render(template_id: str, values: dict, cited_clause_ids: list[int] | None = 
                         (t["id"], t["version"], Jsonb(json.loads(json.dumps(values, default=str))), all_ids,
                          docx_ref, pdf_ref, created_by)).fetchone()["id"]
     return {"id": gid, "template": t["id"], "version": t["version"], "status": "draft",
-            "docx": f"/files/{docx_ref}", "pdf": f"/files/{pdf_ref}" if pdf_ref else None,
+            "docx": links.file_url(docx_ref), "pdf": links.file_url(pdf_ref),
             "cited": [x["citation"] for x in basis + cited]}
 
 

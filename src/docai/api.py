@@ -1,17 +1,30 @@
 """REST front door (same functions as the MCP tools)."""
 import re
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import embed, files, templates, tools
+from . import embed, files, links, mcp_server, templates, tools
 from .auth import ApiKeyMiddleware
 from .search import Scope
 
-app = FastAPI(title="docai", version="0.1.0", description="AI-oriented legal document database")
+# MCP is also served here at /mcp, so one port (and one tunnel) carries the UI, REST and MCP.
+_mcp_app = mcp_server.http_app()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    async with mcp_server.mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="docai", version="0.1.0", description="AI-oriented legal document database", lifespan=lifespan)
+app.router.routes.extend(_mcp_app.routes)
 app.add_middleware(ApiKeyMiddleware, open_paths={"/health", "/"})   # the UI page itself loads; its API calls need the key
+app.add_middleware(links.RequestBaseMiddleware)                      # links in responses use the request's origin
 
 
 class SearchRequest(BaseModel):

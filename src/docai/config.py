@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     max_fail_count: int = 5                 # then status=failed, no more automatic retries
     max_interval_days: int = 30             # adaptive recrawl ceiling
     log_level: str = "INFO"
-    public_url: str = "http://localhost:8000"   # base of viewer links handed to AI clients
+    public_url: str | None = None           # base of links when there's no request to derive it from (separate
+                                            # :8001 MCP server, CLI); requests use their own origin
     api_key: str | None = None              # when set, REST + MCP require it (Bearer or X-API-Key)
     mcp_allowed_hosts: str | None = None    # extra Host names MCP accepts when no api_key is set (comma-separated)
     # notices (all optional; without them notices are only logged in ops.notifications)

@@ -17,7 +17,10 @@ docker compose run --rm docai docai templates sync
 docker compose up -d docai mcp worker                   # REST :8000, MCP :8001, scheduler
 ```
 
-Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8001/mcp`).
+Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8001/mcp`). MCP is also served by the web
+app at `http://localhost:8000/mcp`, so from another machine one tunnel is enough:
+`cloudflared tunnel --url http://localhost:8000`, then
+`claude mcp add --transport http docai-remote https://<tunnel-host>/mcp --header "X-API-Key: <key>"`.
 The web UI (search, documents, crawl status, change review, drafting) is at `http://localhost:8000/`.
 Set `DOCAI_API_KEY` in `.env` to require a key on REST and MCP (`Authorization: Bearer …`); see docs/DEPLOY.md.
 Without Docker for the app: `uv sync`, then the same commands as `uv run docai …` (Postgres on :5433,
@@ -77,7 +80,8 @@ Every document, clause and search result says where it came from (`source`):
 Each result also has a `viewer_url`: the whole document in the web reader, at that clause.
 
 `/files/…` shows files in the browser (add `?download=1` to save one). Saved web pages are served sandboxed, so their
-scripts never run. Set `DOCAI_PUBLIC_URL` when the UI isn't on `http://localhost:8000`.
+scripts never run. All links are absolute and use the host the request came in on (a tunnel works without config);
+`DOCAI_PUBLIC_URL` is only the fallback for the separate :8001 MCP server and the CLI.
 
 The web reader (`/#doc/{id}/c/{clause}?q=…`) shows:
 - the full text with the matched clause highlighted and its article marked, plus the query words highlighted;

@@ -5,6 +5,10 @@ from fastapi.testclient import TestClient
 from docai import links
 
 
+
+def _ref(url: str) -> str:
+    return url.split("/files/", 1)[1]
+
 def test_anchors_eurlex_and_likumilv():
     assert links.anchor("eurlex", "Art. 12(1)(a)") == "art_12"
     assert links.anchor("eurlex", "Art. 6a") == "art_6a"
@@ -64,10 +68,10 @@ def test_doc_source_points_at_eurlex_not_cellar_and_files_exist():
         s = links.doc_sources(c, [d["id"]])[d["id"]]
     assert s["kind"] == "fetched"
     assert s["online_url"].startswith("https://eur-lex.europa.eu/")
-    assert s["file_url"].startswith("/files/snapshots/")
-    assert files.path(s["file_url"][len("/files/"):]).is_file()
+    assert s["file_url"].startswith("http://localhost:8000/files/snapshots/")     # absolute, so AI clients can open it
+    assert files.path(_ref(s["file_url"])).is_file()
     if s["pdf_file_url"]:
-        assert files.path(s["pdf_file_url"][len("/files/"):]).is_file()
+        assert files.path(_ref(s["pdf_file_url"])).is_file()
 
 
 @db
@@ -77,7 +81,7 @@ def test_anchor_exists_in_stored_snapshot():
     d = _doc()
     with conn() as c:
         s = links.doc_sources(c, [d["id"]])[d["id"]]
-    html = files.path(s["file_url"][len("/files/"):]).read_text("utf-8", errors="replace")
+    html = files.path(_ref(s["file_url"])).read_text("utf-8", errors="replace")
     for path in ("Art. 5(1)", "Recital 3", "Annex III 1"):
         assert f'id="{links.anchor("eurlex", path)}"' in html
 
@@ -140,3 +144,14 @@ def test_strictness_loose_finds_partial_strict_needs_all():
     assert loose["count"] > strict["count"]
     assert any(x["source_id"] == "lv-pyrotechnics" for x in loose["results"])   # via 'drošības spilvenu'
     assert loose["synonyms"] and loose["synonyms"][0]["word"] == "airbags"
+
+
+@db
+def test_links_follow_the_request_origin_and_mcp_is_on_the_web_app():
+    from docai.api import app
+    c = TestClient(app)
+    r = c.post("/search", json={"query": "airbag", "limit": 1},
+               headers={"Host": "abc.trycloudflare.com", "X-Forwarded-Proto": "https"}).json()["results"][0]
+    assert r["viewer_url"].startswith("https://abc.trycloudflare.com/#doc/")
+    assert r["source"]["file_url"].startswith("https://abc.trycloudflare.com/files/")
+    assert any(getattr(x, "path", None) == "/mcp" for x in app.routes)

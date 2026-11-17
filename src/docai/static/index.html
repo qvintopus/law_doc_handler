@@ -981,7 +981,7 @@ $("#sresults").addEventListener("click", async e => {
   if (e.target.closest("#refclear")) { $("#refine").value = ""; return runSearch(); }
   const b = e.target.closest("[data-copy]"); if (!b) return;
   const x = lastSearch.results[+b.dataset.copy];
-  const link = x.source.online_url || (x.source.file_url && location.origin + x.source.file_url) || x.viewer_url;
+  const link = x.source.online_url || (x.source.file_url && new URL(x.source.file_url, location.origin).href) || x.viewer_url;
   const txt = `${x.citation} — ${link}`;
   try { await navigator.clipboard.writeText(txt); b.textContent = "Copied"; } catch { prompt("Copy:", txt); }
   setTimeout(() => b.textContent = "Copy citation", 1500);

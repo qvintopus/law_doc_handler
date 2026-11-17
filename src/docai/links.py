@@ -1,6 +1,7 @@
 """Where a piece of data came from: online URL (with an anchor at the clause when the site has one), the stored
 snapshot / uploaded file, the official PDF page, and the link into our own reader."""
 import re
+from contextvars import ContextVar
 from urllib.parse import quote
 
 from .config import settings
@@ -41,13 +42,50 @@ def online(site: str | None, url: str | None, path: str | None = None) -> str | 
     return f"{url.split('#')[0]}#{a}" if a else url
 
 
+# Origin the current request came in on (set per request by RequestBaseMiddleware / the MCP tool wrapper), so links
+# handed out follow whatever host or tunnel the client used.
+request_base: ContextVar[str | None] = ContextVar("request_base", default=None)
+
+
+def base_from_headers(headers: dict, scheme: str = "http") -> str | None:
+    """'https://x.trycloudflare.com' from Host + X-Forwarded-Proto (lowercase header names)."""
+    host = headers.get("x-forwarded-host") or headers.get("host")
+    if not host:
+        return None
+    proto = (headers.get("x-forwarded-proto") or scheme).split(",")[0].strip()
+    return f"{proto}://{host.split(',')[0].strip()}"
+
+
+def base() -> str:
+    """Absolute base for links: the request's own origin (web app, or MCP served on it at /mcp); without a request
+    (CLI, worker, the separate :8001 MCP server) DOCAI_PUBLIC_URL; else localhost."""
+    return (request_base.get() or settings().public_url or "http://localhost:8000").rstrip("/")
+
+
+class RequestBaseMiddleware:
+    """Pure ASGI: remember the request origin for link building."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        token = request_base.set(base_from_headers(headers, scope.get("scheme", "http")))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            request_base.reset(token)
+
+
 def file_url(ref: str | None) -> str | None:
-    return f"/files/{ref}" if ref else None
+    return f"{base()}/files/{ref}" if ref else None
 
 
 def viewer(doc_id: int, clause_id: int | None = None, query: str | None = None, absolute: bool = True) -> str:
-    base = settings().public_url.rstrip("/") if absolute else ""
-    u = f"{base}/#doc/{doc_id}" + (f"/c/{clause_id}" if clause_id else "")
+    base_ = base() if absolute else ""
+    u = f"{base_}/#doc/{doc_id}" + (f"/c/{clause_id}" if clause_id else "")
     return u + (f"?q={quote(query)}" if query else "")
 
 
