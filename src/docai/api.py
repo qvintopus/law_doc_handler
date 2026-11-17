@@ -40,6 +40,7 @@ class SearchRequest(BaseModel):
     # tuning overrides for `docai eval --set` (leave unset)
     center: float | None = Field(None, ge=0, le=2)
     rare_df: int | None = Field(None, ge=0)
+    full_match: float | None = Field(None, ge=0, le=1)
     keyword_weight: float | None = Field(None, ge=0, le=5)
 
 
@@ -81,7 +82,7 @@ def health():
 def search(req: SearchRequest):
     return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest",
                         refine=req.refine, strictness=req.strictness, center=req.center, rare_df=req.rare_df,
-                        keyword_weight=req.keyword_weight)
+                        keyword_weight=req.keyword_weight, full_match=req.full_match)
 
 
 @app.post("/documents")

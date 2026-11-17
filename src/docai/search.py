@@ -186,14 +186,25 @@ EQUIV_FROM_TOP = 10      # only the strongest hits lend
 # annexes' tariff tables come up for "P1 kategorijas pirotehniskie izstrādājumi … nospriegošanas sistēmas". Ranking
 # by cos(q, x) − CENTER·(x · centroid) lowers what is close to everything; it is the same ranking as searching with
 # q − CENTER·centroid, so it costs nothing (vector.centroids, refreshed after embedding).
-# Local data (30% embedded): 0 → 0.3 MRR 0.779 → 0.798, recall unchanged; 0.6 loses a top-5 hit. Re-check on full data
-# with `docai eval --url … --set center=0,0.2,0.3,0.4`.
+# Full GPU data (rare_df 25): center 0 / 0.2 / 0.3 / 0.4 / 0.6 → MRR 0.718 / 0.711 / 0.737 / 0.738 / 0.758, but 0.6
+# loses a top-5 hit (r@5 0.955 → 0.932). It does not move those tariff tables (they are not near the mean); see FULL_MATCH.
 CENTER = 0.3
 # A short query whose words are all rare ("autokapsēta") is a lookup: the clause that contains the word is the answer
 # and the meaning model is guessing. Then word matches count LOOKUP_KEYWORD_WEIGHT instead of KEYWORD_WEIGHT.
+# Full GPU data: rare_df 0 → 25 fixes "autokapsēta" with nothing lost (0.932/0.955/0.726 → 0.955/0.977/0.737 at center 0.3).
 RARE_DF = 25             # a word is rare when at most this many clauses contain it (0 = off)
 LOOKUP_MAX_WORDS = 3
 LOOKUP_KEYWORD_WEIGHT = 1.0
+# A clause that contains (nearly) the whole question — at least FULL_MATCH of its idf weight, in any word form or
+# synonym — is the answer more often than a meaning hit: such clauses count FULL_MATCH_WEIGHT instead of
+# KEYWORD_WEIGHT. Needed for "P1 kategorijas pirotehniskie izstrādājumi drošības jostu nospriegošanas sistēmas", where
+# Art. 12(9) and Directive 7(4) match every word but meaning search returns only tariff tables (centring doesn't
+# move them). Full GPU data (center 0.3, rare_df 25): see `docai eval --set full_match=…`.
+FULL_MATCH = 0.9         # share of the question's word weight (0 = off); needs at least 2 words
+FULL_MATCH_WEIGHT = 1.0
+FULL_MATCH_MAX = 5       # only when this few clauses match that fully ("deployer AI system" matches dozens: no boost)
+# …and only when the question has a rare word (df ≤ RARE_DF, synonyms included): without one, clauses that happen to
+# contain all of "definition", "provider", "AI", "act" were pushed above the right answer (local MRR 0.798 → 0.734).
 
 _LV_CHARS = set("āčēģīķļņšūž")
 _LV_WORDS = {"kas", "ir", "vai", "par", "uz", "ar", "kā", "kad", "kur", "drīkst", "jā", "nav", "var", "tiesības", "likums"}
@@ -419,11 +430,11 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
            level: Literal["clause", "document"] = "clause", limit: int = 10,
            collapse_languages: bool = True, client: str = "api", keyword_weight: float | None = None,
            refine: str | None = None, strictness: float = 0.0, center: float | None = None,
-           rare_df: int | None = None) -> dict:
+           rare_df: int | None = None, full_match: float | None = None) -> dict:
     """`strictness` (0..1) is how many of the free words a word match needs: 0 = any (rare words weigh most),
     1 = all. `query` understands the query language above; `refine` narrows the same results further: every word in it
     must appear (in any word form), plus its phrases, exclusions and operators.
-    `keyword_weight`, `center` and `rare_df` override the tuned constants (used by `docai eval --set`)."""
+    `keyword_weight`, `center`, `rare_df` and `full_match` override the tuned constants (`docai eval --set`)."""
     t0 = time.monotonic()
     scope = scope or Scope()
     pq, rq = parse_query(query), parse_query(refine or "")
@@ -470,10 +481,11 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             syn_used = [{"word": x.text, "also": x.synonyms} for x in slots if x.synonyms]
             terms = [x.tsquery for x in slots]
             n_all = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit").fetchone()["n"] or 1
-            weights = []
+            weights, dfs = [], []
             for t in terms:
                 df = c.execute("SELECT count(*) AS n FROM clause.clauses WHERE is_unit AND tsv @@ "
                                "to_tsquery('simple', %s)", (t,)).fetchone()["n"]
+                dfs.append(df)
                 weights.append(math.log((n_all + 1) / (df + 1)) ** 2 if df else 0.0)
             total = sum(weights) or 1.0
             st = min(max(strictness, 0.0), 1.0)
@@ -494,8 +506,16 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
                     and is_lookup(_own_dfs(c, slots), rare):
                 kw = LOOKUP_KEYWORD_WEIGHT
                 notes.append("Rare term: clauses containing the exact word are listed first.")
+            full = FULL_MATCH if full_match is None else full_match
+            # only questions with a rare word: "definition of provider under the AI Act" is all common words
+            full = full if mode == "hybrid" and len(slots) >= 2 and rare and any(0 < d <= rare for d in dfs) else 0
+            fulls = {r["id"] for r in rows if full and r["cover"] / total >= full - 1e-9}
+            if len(fulls) > FULL_MATCH_MAX:
+                fulls = set()
             for rank, r in enumerate(rows):
-                ranked[r["id"]] = ranked.get(r["id"], 0) + kw * (r["cover"] / total) / (60 + rank)
+                share = r["cover"] / total
+                w = max(kw, FULL_MATCH_WEIGHT) if r["id"] in fulls else kw
+                ranked[r["id"]] = ranked.get(r["id"], 0) + w * share / (60 + rank)
                 matched.setdefault(r["id"], []).append("keyword")
         if qv is not None:
             lam = CENTER if center is None else center

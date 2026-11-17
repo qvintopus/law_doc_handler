@@ -65,7 +65,7 @@ def run(mode: str = "hybrid", k: int = 10, file: Path | None = None, save: bool 
                      "top": [f"{r['source_id']}:{r['path']}" for r in res[:3]]})
     out = {"mode": mode, "questions": n, "recall@5": round(r5 / n, 3) if n else None,
            "recall@10": round(r10 / n, 3) if n else None, "mrr": round(mrr / n, 3) if n else None,
-           "misses": [r for r in rows if not r["rank"]]}
+           "misses": [r for r in rows if not r["rank"]], "rows": rows}
     if save:
         with conn() as c:
             c.execute("INSERT INTO ops.eval_runs (mode, questions, recall_5, recall_10, mrr, details) VALUES (%s,%s,%s,%s,%s,%s)",

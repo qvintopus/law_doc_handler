@@ -216,15 +216,15 @@ def eval_cmd(mode: list[str] = typer.Option(["keyword", "semantic", "hybrid"], "
              api_key: Optional[str] = typer.Option(None, "--api-key", envvar="DOCAI_API_KEY"),
              strictness: float = typer.Option(0.0, "--strictness", min=0, max=1),
              sets: list[str] = typer.Option(None, "--set", help="sweep tuning knobs: center=0,0.2,0.4  rare_df=0,25 "
-                                                                 "keyword_weight=0.1 (every combination is run)")):
+                                                                 "full_match=0,0.9 keyword_weight=0.1 (every combination is run)")):
     """Golden-set retrieval quality (recall@5/@10, MRR) per search mode."""
     import itertools
     from .evaluate import run
     knobs = {}
     for x in sets or []:
         k, _, v = x.partition("=")
-        if k not in ("center", "rare_df", "keyword_weight") or not v:
-            raise typer.BadParameter(f"--set {x}: use center=…, rare_df=… or keyword_weight=…")
+        if k not in ("center", "rare_df", "keyword_weight", "full_match") or not v:
+            raise typer.BadParameter(f"--set {x}: use center=…, rare_df=…, full_match=… or keyword_weight=…")
         knobs[k] = [int(y) if k == "rare_df" else float(y) for y in v.split(",")]
     combos = [dict(zip(knobs, vals)) for vals in itertools.product(*knobs.values())] or [{}]
     for m in mode:
