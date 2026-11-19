@@ -1,4 +1,5 @@
 """Browser crawling: bot-wall detection, legal-link discovery, Send to docai captures. No network or DB needed."""
+import pytest
 from fastapi.testclient import TestClient
 
 from docai.crawl import discover
@@ -78,14 +79,22 @@ def test_auto_fetch_uses_the_browser_only_when_needed():
 
 def test_capture_parks_the_page_and_needs_the_key_to_read(monkeypatch):
     from docai import config
-    from docai.api import _pending, app
+    from docai.api import app
+    from docai.db import conn
+    try:
+        with conn() as db:
+            db.execute("SELECT 1 FROM crawl.captures LIMIT 1")
+    except Exception:
+        pytest.skip("database not available")
     monkeypatch.setattr(config.settings(), "api_key", "s3cret")
     c = TestClient(app)
     r = c.post("/capture", data={"url": "https://rrr.lt/en/terms-of-use", "title": "Terms", "html": "<html>x</html>"},
                follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/#capture/")
     token = r.headers["location"].rsplit("/", 1)[1]
-    assert _pending[token]["url"] == "https://rrr.lt/en/terms-of-use"
+    with conn() as db:
+        assert db.execute("SELECT url FROM crawl.captures WHERE token=%s", (token,)).fetchone()["url"] \
+            == "https://rrr.lt/en/terms-of-use"
     assert c.get(f"/api/capture/{token}").status_code == 401                 # reading/saving needs the key
     assert c.post(f"/api/capture/{token}", json={}).status_code == 401
     assert c.post("/capture", data={"url": "file:///etc/passwd", "html": "x"}).status_code == 400

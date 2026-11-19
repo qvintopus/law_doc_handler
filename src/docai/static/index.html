@@ -275,6 +275,9 @@
     #rpdfwrap { position: static; height: 70vh; border-left: 0; border-top: 1px solid var(--line); }
   }
   @media (max-width: 640px) { .diff { grid-template-columns: 1fr; } header { gap: 10px; padding: 10px 16px; } }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: currentColor;
+          border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -284,6 +287,7 @@
     <button data-tab="search" class="on">Search</button>
     <button data-tab="docs">Documents</button>
     <button data-tab="crawl">Crawl</button>
+    <button data-tab="intake">Intake <span id="intakecount" class="tag" hidden></span></button>
     <button data-tab="changes">Changes</button>
     <button data-tab="drafts">Drafting</button>
     <button data-tab="listing">Listing check</button>
@@ -414,6 +418,11 @@
       <a class="small bm" id="bookmarklet" href="#" title="Drag to the bookmarks bar">Send to docai</a>
     </div>
     <div class="scroll"><table id="ctable"></table></div><h3>Problems</h3><div id="cproblems"></div></section>
+  <section id="intake">
+    <p class="meta">Sources docai cannot fetch by itself. Work through them one at a time: open the page, save it,
+      drop the file here, confirm where it came from.</p>
+    <div id="intakebody"></div>
+  </section>
   <section id="capture">
     <h3>Save a page sent from your browser</h3>
     <div id="capbody"><p class="meta">Loading…</p></div>
@@ -548,7 +557,7 @@ function hl(text, re) {
 }
 
 // ── routing: #search, #docs …, #doc/{id}, #doc/{id}/c/{clause}?q=… ──
-const TABS = ["search", "docs", "crawl", "changes", "drafts", "listing"];
+const TABS = ["search", "docs", "crawl", "intake", "changes", "drafts", "listing"];
 const loaders = {};
 function show(id) {
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("on", s.id === id));
@@ -559,6 +568,7 @@ function route() {
   const h = location.hash.slice(1);
   const cap = h.match(/^capture\/([\w-]+)$/);
   if (cap) { show("capture"); openCapture(cap[1]); return; }
+  if (/^intake\/\d+$/.test(h)) { show("intake"); loaders.intake(); return; }
   const m = h.match(/^doc\/(\d+)(?:\/c\/(\d+))?(?:\?(.*))?$/);
   if (m) {
     show("reader");
@@ -1250,7 +1260,7 @@ loaders.crawl = async () => {
     ["Schedule", r => r.mode === "manual" ? `manual upload` : esc(r.schedule || "manual")],
     ["Last run", r => r.mode === "manual"
       ? (r.documents ? `${fmt(r.last_loaded)}<div class="ok">uploaded · ${r.documents} doc${r.documents === 1 ? "" : "s"}</div>`
-        : `<span class="warn" title="This site blocks automated access, so it is not fetched. Open the page in your browser and use the Send to docai button above (or: docai upload ${esc(r.source)} FILE --url ORIGINAL_URL)">awaiting upload</span>`)
+        : `<span class="warn" title="This site blocks automated access, so it is not fetched. Open the page in your browser and use the Intake tab or the Send to docai button above (or: docai upload ${esc(r.source)} FILE --url ORIGINAL_URL)">awaiting upload</span>`)
       : r.last_run ? `${fmt(r.last_run)}<div class="${r.last_run_status === "ok" ? "ok" : "warn"}">${esc(r.last_run_status)}</div>` : "—"],
     ["URLs", r => r.urls], ["Due", r => r.due],
     ["Problems", r => r.problems ? `<span class="bad">${r.problems}</span>` : "0"],
@@ -1261,6 +1271,132 @@ loaders.crawl = async () => {
     <div class="meta">${/^https?:/.test(p.url) ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>` : esc(p.url)}</div>
     <div>${esc(p.last_error || "")}</div></div>`).join("") : `<p class="empty">No failed or blocked URLs.</p>`;
 };
+
+// ── guided intake: (1) pending list → (2) open + where to download → (3) drop files → (4) reference URLs → save ──
+// spinner + running timer in `el` until the returned stop() is called
+function busy(el, label) {
+  const t0 = Date.now();
+  const tick = () => el.innerHTML = `<span class="spin"></span> ${esc(label)}… <b>${Math.floor((Date.now() - t0) / 1000)}s</b>`;
+  tick();
+  const iv = setInterval(tick, 250);
+  return () => { clearInterval(iv); el.textContent = ""; };
+}
+const REASON = {blocked: "blocked", manual_source: "manual source", stale: "refresh due"};
+loaders.intake = async () => {
+  const m = location.hash.match(/^#intake\/(\d+)/);
+  m ? await intakeTask(+m[1]) : await intakeList();
+};
+async function intakeList() {
+  const box = $("#intakebody");
+  const [rows, done] = await Promise.all([api("/intake"), api("/intake?status=done")]);
+  const n = $("#intakecount"); n.hidden = !rows.length; n.textContent = rows.length;
+  box.innerHTML = `<h3>1 · Pending (${rows.length})</h3>` + (rows.length ? rows.map(t => `<div class="card">
+    <b>${esc(t.title || t.source_id)}</b> <span class="tag">${esc(REASON[t.reason] || t.reason)}</span>
+    <span class="meta">${esc(t.source_id)}${t.files ? ` · ${t.files} file(s) waiting` : ""}</span>
+    <div class="meta">${esc(t.detail && t.reason === "manual_source" ? t.guide.why : t.guide.why)}</div>
+    <div style="margin-top:6px"><a class="small" href="#intake/${t.id}">Start →</a></div></div>`).join("")
+    : `<p class="empty">Nothing needs manual input.</p>`) +
+    `<h3>Approved (${done.length})</h3>` + (done.length ? done.map(t => `<div class="card">
+    <b>${esc(t.title || t.source_id)}</b> <span class="meta">${esc(t.source_id)} · ${fmt(t.updated_at)}</span>
+    ${t.file_list.map(f => `<div class="meta">${esc(f.filename)} → ${f.reference_url ? `<a href="${esc(f.reference_url)}" target="_blank" rel="noopener">${esc(f.reference_url)}</a>` : "no URL"}</div>`).join("")}
+    <div style="margin-top:6px"><a class="small" href="#intake/${t.id}">Edit</a></div></div>`).join("")
+    : `<p class="empty">Nothing approved yet.</p>`);
+}
+async function intakeTask(id) {
+  const box = $("#intakebody");
+  let banner = "";
+  const render = async () => {
+    const t = await api(`/intake/${id}`);
+    const g = t.guide, open = t.status === "pending" || t.status === "in_progress";
+    const isSaved = f => !!f.result?.ok;
+    const needs = f => f.dirty || !isSaved(f);                 // new, edited or failed since last processing
+    const pre = t.files.filter(f => !f.accepted && needs(f) && f.reference_url && f.url_origin !== "typed").length;
+    const anySaved = t.files.some(isSaved);
+    const note = banner; banner = "";
+    box.innerHTML = `<p><a href="#intake">← Pending list</a></p>
+      <h3>${esc(t.title || t.source_id)} <span class="tag">${esc(t.status)}</span>
+        ${!open && t.status === "done" ? `<button class="small" id="ireopen">Reopen to edit</button>` : ""}</h3>
+      <div class="meta">${esc(g.why)}${t.detail ? " · " + esc(t.detail) : ""}</div>
+      ${note}
+      <div class="card"><b>2 · Get the content</b>
+        ${g.open_url ? `<p><a class="small" href="${esc(g.open_url)}" target="_blank" rel="noopener">Open ${esc(g.open_url)} ↗</a></p>` : ""}
+        <ol>${g.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>
+      ${open ? `<div class="card"><b>3 · Drop the file(s)</b>
+        <div id="idrop" style="border:2px dashed var(--line);padding:22px;text-align:center;border-radius:8px">
+          Drop .mhtml / .html / .pdf / .txt / .xml files here or <label style="text-decoration:underline;cursor:pointer">browse
+          <input type="file" id="ipick" multiple hidden accept=".mhtml,.mht,.html,.htm,.pdf,.txt,.md,.xml"></label></div>
+        <div id="imsg" class="meta"></div></div>` : ""}
+      <div class="card"><b>4 · Where is each file from?</b>
+        ${t.files.length ? t.files.map(f => `<div class="row" style="margin:8px 0;align-items:center;flex-wrap:wrap">
+          <span>${esc(f.filename)} <span class="meta">${Math.round(f.bytes / 1024) || "<1"} KB</span></span>
+          <input type="url" data-f="${f.id}" value="${esc(f.reference_url || "")}" placeholder="https://… online address" style="flex:1;min-width:260px" ${open ? "" : "disabled"}>
+          ${f.url_origin && f.url_origin !== "typed" ? `<span class="meta">from ${({previous: "earlier session", source: "source", file: "the saved file"})[f.url_origin]}</span>` : ""}
+          ${isSaved(f) ? `<span class="ok">saved${f.dirty ? " (changed: save again)" : ""}${f.result.links_found ? ` · ${f.result.links_found} linked page(s) added to pending` : ""}</span>`
+            : f.result ? `<span class="bad" title="${esc(f.result.error)}">failed</span>` : ""}
+          ${f.reprocess ? `<span class="warn">will be reprocessed</span>` : ""}
+          ${f.accepted ? `<span class="ok">✓ accepted</span>` : ""}
+          ${open ? `<button class="small" data-ok="${f.id}" data-acc="${f.accepted ? 1 : 0}">${f.accepted ? "Cancel" : "Accept"}</button>${isSaved(f) ? "" : `<button class="small" data-rm="${f.id}">Remove</button>`}`
+            : `<button class="small" data-edit="${f.id}">Edit</button>`}
+        </div>`).join("") : `<p class="empty">No files yet.</p>`}
+        ${open && t.files.length ? `<div class="row">${pre ? `<button class="small" id="iaccall">Accept ${pre} prefilled</button>` : ""}
+          <button class="small" id="isave" ${t.files.filter(needs).every(f => f.accepted) ? "" : "disabled"}>Save to docai</button>
+          ${anySaved ? `<label class="meta"><input type="checkbox" id="ireproc"> reprocess unchanged files too</label>` : ""}
+          <button class="small" id="idismiss">${anySaved ? "Close without changes" : "Dismiss task"}</button> <span id="isavemsg" class="meta"></span></div>` : ""}
+      </div>`;
+    const upload = async (fl, replace = false) => {
+      const fd = new FormData(); [...fl].forEach(f => fd.append("files", f));
+      if (replace) fd.append("replace", "1");
+      const h = storedKey() ? {"X-API-Key": storedKey()} : {};
+      const stop = busy($("#imsg"), "Uploading and reading the file(s)");
+      const r = await fetch(`/intake/${id}/files`, {method: "POST", body: fd, headers: h});
+      stop();
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) { $("#imsg").innerHTML = `<span class="bad">${esc(out.detail || r.statusText)}</span>`; return; }
+      const dups = [...fl].filter((_, i) => out[i]?.duplicate);
+      if (dups.length) {
+        const names = dups.map((f, i) => out[[...fl].indexOf(f)].same_content ? `${f.name} (same content)` : `${f.name} (different content)`).join("\n");
+        if (confirm(`Already in this task:\n${names}\n\nReplace the existing entry and reprocess it?`)) { await upload(dups, true); return; }
+      }
+      render();
+    };
+    if ($("#ipick")) {
+      $("#ipick").onchange = e => upload(e.target.files);
+      const d = $("#idrop");
+      d.ondragover = e => { e.preventDefault(); d.style.background = "var(--hover, #eee)"; };
+      d.ondragleave = () => d.style.background = "";
+      d.ondrop = e => { e.preventDefault(); upload(e.dataTransfer.files); };
+    }
+    const patch = (fid, body) => api(`/intake/files/${fid}`, {method: "PATCH", body: JSON.stringify(body)});
+    box.querySelectorAll("input[data-f]").forEach(i => i.onchange = () =>
+      patch(i.dataset.f, {reference_url: i.value, accepted: false}).then(() => render()).catch(e => alert(e.message)));
+    box.querySelectorAll("[data-ok]").forEach(b => b.onclick = async () => {
+      const i = box.querySelector(`input[data-f="${b.dataset.ok}"]`);
+      try { await patch(b.dataset.ok, {reference_url: i.value, accepted: b.dataset.acc !== "1"}); render(); } catch (e) { alert(e.message); }
+    });
+    box.querySelectorAll("[data-edit]").forEach(b => b.onclick = () =>
+      api(`/intake/files/${b.dataset.edit}/reopen`, {method: "POST"}).then(() => render()).catch(e => alert(e.message)));
+    $("#ireopen") && ($("#ireopen").onclick = () => api(`/intake/${id}/reopen`, {method: "POST"}).then(() => render()).catch(e => alert(e.message)));
+    box.querySelectorAll("[data-rm]").forEach(b => b.onclick = () =>
+      api(`/intake/files/${b.dataset.rm}`, {method: "DELETE"}).then(() => render()));
+    $("#iaccall") && ($("#iaccall").onclick = () => api(`/intake/${id}/accept-prefilled`, {method: "POST"}).then(() => render()));
+    $("#idismiss") && ($("#idismiss").onclick = () => api(`/intake/${id}/dismiss`, {method: "POST"}).then(() => location.hash = "intake"));
+    $("#isave") && ($("#isave").onclick = async () => {
+      $("#isave").disabled = true;
+      const stop = busy($("#isavemsg"), "Saving, parsing and indexing (can take a minute)");
+      try {
+        const r = await api(`/intake/${id}/complete?reprocess=${$("#ireproc")?.checked ? "true" : "false"}`, {method: "POST"});
+        stop();
+        banner = `<div class="card"><b>Result</b>${r.message ? `<div class="warn">${esc(r.message)}</div>` : ""}` +
+          r.results.map(x => x.ok ? `<div><span class="ok">✓</span> ${esc(x.file)} — ${esc(x.outcome)}${x.errors?.length ? ` <span class="warn">${esc(x.errors.join("; "))}</span>` : ""}${x.links_found ? ` · ${x.links_found} linked page(s) now pending` : ""}</div>`
+            : `<div><span class="bad">✗</span> ${esc(x.file)} — ${esc(x.error)}</div>`).join("") +
+          (r.failed ? "" : ` <a href="#intake">Back to the list</a>`) + `</div>`;
+        await render();
+      } catch (e) { stop(); $("#isavemsg").innerHTML = `<span class="bad">${esc(e.message)}</span>`; $("#isave").disabled = false; }
+    });
+  };
+  await render();
+}
+api("/intake").then(r => { const n = $("#intakecount"); n.hidden = !r.length; n.textContent = r.length; }).catch(() => {});
 
 // ── Send to docai (bookmarklet → POST /capture → #capture/<token>) ──
 function bookmarklet() {

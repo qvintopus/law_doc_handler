@@ -39,7 +39,7 @@ def load_manifest(path: Path | None = None, discovered: bool = True) -> list[dic
     ids = [e["id"] for e in entries]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate source ids in manifest")
-    if discovered and any(e.get("mode") == "crawl" for e in entries):
+    if discovered and any(e.get("mode") in ("crawl", "manual") for e in entries):
         try:
             entries = entries + [k for k in discover.children(entries) if k["id"] not in set(ids)]
         except Exception as e:                  # no database (tests, first run): manifest only
@@ -242,7 +242,7 @@ def upload(entry: dict, path: Path, language: str | None = None, original_url: s
 
 
 def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None = None,
-                 original_url: str | None = None, do_embed: bool = True) -> dict:
+                 original_url: str | None = None, do_embed: bool = True, reprocess: bool = False) -> dict:
     """upload() for content already in memory (MCP / REST); the file name's extension sets the type."""
     reader = get_reader(entry["site"])
     lang = language or entry.get("language") or (entry.get("languages") or ["en"])[0]
@@ -255,7 +255,9 @@ def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None =
         u = state.ensure_url(entry["id"], url, "html", lang)
         out = state.record_upload(run_id, u, data, ct, reader.clean_hash, Path(filename).name)
         stats[out.result] = stats.get(out.result, 0) + 1
-        _process(entry, reader, {lang: {"html": (out.snapshot_id, out.changed)}}, stats, do_embed=do_embed)
+        redo = reprocess and not out.changed        # same content re-parsed in place (e.g. after a parser fix)
+        _process(entry, reader, {lang: {"html": (out.snapshot_id, out.changed)}}, stats, reparse=redo,
+                 do_embed=do_embed, rebuild=redo)
         state.finish_run(run_id, stats, "partial" if stats["errors"] else "ok")
     except Exception as e:
         state.finish_run(run_id, stats, "failed", f"{type(e).__name__}: {e}")

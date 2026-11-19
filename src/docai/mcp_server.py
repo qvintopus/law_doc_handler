@@ -243,6 +243,14 @@ def upload_document(source_id: str, content: str, filename: str, original_url: s
 
 
 @_tool
+def list_intake() -> str:
+    """Sources waiting for a manual file (bot-blocked or manual): id, reason, where to open the page, what to do.
+    The admin completes them in the docai web app's Intake tab (or you can load text with upload_document)."""
+    from . import intake
+    return _j(intake.list_tasks())
+
+
+@_tool
 def list_templates() -> str:
     """Document templates available for drafting (latest versions)."""
     from . import templates

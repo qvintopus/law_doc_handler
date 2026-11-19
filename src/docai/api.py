@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import embed, files, links, mcp_server, templates, tools
+from . import embed, files, intake, links, mcp_server, templates, tools
 from .auth import ApiKeyMiddleware
 from .search import Scope
 
@@ -56,6 +56,8 @@ def _guard(fn, *a, **kw):
         return fn(*a, **kw)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 STATIC = __import__("pathlib").Path(__file__).parent / "static"
@@ -128,21 +130,14 @@ def get_definition(term: str, source_id: str | None = None):
 # #capture/<token>, where the signed-in user picks the source and saves it (GET/POST /api/capture/<token>).
 CAPTURE_MAX = 12 * 1024 * 1024
 CAPTURE_TTL = 15 * 60
-_pending: dict[str, dict] = {}
-
-
-def _prune(now: float) -> None:
-    for t in [t for t, v in _pending.items() if now - v["at"] > CAPTURE_TTL]:
-        _pending.pop(t, None)
-    while len(_pending) >= 8:                       # bounded: oldest goes first
-        _pending.pop(min(_pending, key=lambda t: _pending[t]["at"]))
 
 
 @app.post("/capture", include_in_schema=False)
 async def capture(request: Request):
     import secrets
-    import time
     from urllib.parse import parse_qs
+
+    from .db import conn
     if int(request.headers.get("content-length") or 0) > CAPTURE_MAX:
         raise HTTPException(413, "page too large")
     body = await request.body()
@@ -152,20 +147,23 @@ async def capture(request: Request):
     url, html = form.get("url", ""), form.get("html", "")
     if not re.match(r"https?://", url) or not html.strip():
         raise HTTPException(400, "expected url and html (use the Send to docai bookmarklet)")
-    now = time.monotonic()
-    _prune(now)
     token = secrets.token_urlsafe(16)
-    _pending[token] = {"url": url, "title": form.get("title", "")[:300], "html": html, "at": now}
+    ref, _ = files.put(html.encode(), "text/html")
+    with conn() as c:
+        c.execute("DELETE FROM crawl.captures WHERE created_at < now() - interval '1 day'")
+        c.execute("INSERT INTO crawl.captures (token, url, title, file_ref, bytes) VALUES (%s,%s,%s,%s,%s)",
+                  (token, url, form.get("title", "")[:300], ref, len(html.encode())))
     return RedirectResponse(f"/#capture/{token}", status_code=303)
 
 
 def _capture(token: str) -> dict:
-    import time
-    _prune(time.monotonic())
-    item = _pending.get(token)
+    from .db import conn
+    with conn() as c:
+        item = c.execute("SELECT * FROM crawl.captures WHERE token=%s AND created_at > now() - make_interval(secs => %s)",
+                         (token, CAPTURE_TTL)).fetchone()
     if not item:
         raise HTTPException(404, "this capture expired (15 minutes) or was already saved: send the page again")
-    return item
+    return {**item, "html": files.get(item["file_ref"])}
 
 
 @app.get("/api/capture/{token}")
@@ -175,7 +173,7 @@ def capture_info(token: str):
     match = entry_for_url(item["url"], create=False)
     options = [{"id": e["id"], "title": e.get("title"), "mode": e.get("mode", "fetch")}
                for e in load_manifest() if takes_uploads(e)]
-    return {"url": item["url"], "title": item["title"], "bytes": len(item["html"].encode()),
+    return {"url": item["url"], "title": item["title"], "bytes": item["bytes"],
             "source": match and {"id": match["id"], "title": match.get("title"),
                                  "ok": takes_uploads(match)}, "sources": options}
 
@@ -187,6 +185,7 @@ class CaptureSave(BaseModel):
 
 @app.post("/api/capture/{token}")
 def capture_save(token: str, req: CaptureSave):
+    from .db import conn
     from .ingest import entry_for_url, takes_uploads, upload_bytes
     item = _capture(token)
     entry = entry_for_url(item["url"], req.source_id)
@@ -195,9 +194,77 @@ def capture_save(token: str, req: CaptureSave):
     if not takes_uploads(entry):
         raise HTTPException(400, f"{entry['id']} is a law fetched from its official site; captures are for web "
                                  "and manual sources")
-    out = upload_bytes(entry, item["html"].encode(), "capture.html", req.language, item["url"])
-    _pending.pop(token, None)
+    out = upload_bytes(entry, item["html"], "capture.html", req.language, item["url"])
+    with conn() as c:
+        c.execute("DELETE FROM crawl.captures WHERE token=%s", (token,))
     return out
+
+
+# ── guided manual intake: pending sources → guide → drop files → confirm reference URLs → save ──
+@app.get("/intake")
+def intake_list(status: Literal["open", "done", "dismissed", "all"] = "open"):
+    return intake.list_tasks(status)
+
+
+@app.get("/intake/{task_id}")
+def intake_get(task_id: int):
+    return _guard(intake.get_task, task_id)
+
+
+@app.post("/intake/{task_id}/files")
+async def intake_add_files(task_id: int, request: Request):
+    """multipart/form-data: one or more `files` parts (optional `reference_url` field applies to all)."""
+    form = await request.form()
+    ref = form.get("reference_url") or None
+    replace = form.get("replace") in ("1", "true")
+    parts = [v for v in form.getlist("files") if hasattr(v, "read")]
+    if not parts:
+        raise HTTPException(400, "send files as multipart form field 'files'")
+    out = []
+    for p in parts:
+        out.append(_guard(intake.add_file, task_id, p.filename or "file", await p.read(), ref, replace))
+    return out
+
+
+class IntakeFilePatch(BaseModel):
+    reference_url: str | None = None
+    accepted: bool | None = None
+
+
+@app.patch("/intake/files/{file_id}")
+def intake_patch_file(file_id: int, req: IntakeFilePatch):
+    return _guard(intake.set_file, file_id, req.reference_url, req.accepted)
+
+
+@app.post("/intake/files/{file_id}/reopen")
+def intake_reopen_file(file_id: int):
+    return _guard(intake.reopen_file, file_id)
+
+
+@app.post("/intake/{task_id}/reopen")
+def intake_reopen(task_id: int):
+    return _guard(intake.reopen, task_id)
+
+
+@app.delete("/intake/files/{file_id}")
+def intake_delete_file(file_id: int):
+    intake.remove_file(file_id)
+    return {"ok": True}
+
+
+@app.post("/intake/{task_id}/accept-prefilled")
+def intake_accept_prefilled(task_id: int):
+    return {"accepted": intake.accept_prefilled(task_id)}
+
+
+@app.post("/intake/{task_id}/complete")
+def intake_complete(task_id: int, reprocess: bool = False):
+    return _guard(intake.complete, task_id, True, reprocess)
+
+
+@app.post("/intake/{task_id}/dismiss")
+def intake_dismiss(task_id: int):
+    return {"status": intake.dismiss(task_id)}
 
 
 @app.get("/crawl/status")

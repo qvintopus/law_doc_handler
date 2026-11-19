@@ -1,0 +1,78 @@
+"""Guided intake against the live DB (skipped without it): task → drop file → prefilled URL → complete → version."""
+import pytest
+
+from docai import intake
+from docai.db import conn
+
+SRC = "zz-test-intake"
+ENTRY = {"id": SRC, "site": "webdoc", "mode": "manual", "title": "Intake test", "language": "en",
+         "jurisdiction": "test", "doc_type": "terms", "url": "https://example.test/terms"}
+HTML = b"<html><body><main><h1>T</h1><h2>\xc2\xa7 1 Fees</h2><p>1. The fee is 5%.</p></main></body></html>"
+
+
+def _db() -> bool:
+    try:
+        with conn() as c:
+            c.execute("SELECT 1 FROM crawl.intake_tasks LIMIT 1")
+        return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _db(), reason="database not available")
+
+
+@pytest.fixture
+def src(monkeypatch):
+    monkeypatch.setattr(intake, "load_manifest", lambda *a, **k: [ENTRY])
+    monkeypatch.setattr("docai.ingest.load_manifest", lambda *a, **k: [ENTRY])
+    from docai.crawl import state
+    state.upsert_source(ENTRY)
+    yield
+    with conn() as c:
+        c.execute("DELETE FROM crawl.sources WHERE id=%s", (SRC,))
+
+
+def test_intake_flow(src):
+    assert intake.sync() >= 1
+    task = next(t for t in intake.list_tasks() if t["source_id"] == SRC)
+    f = intake.add_file(task["id"], "terms.html", HTML)
+    assert f["reference_url"] == ENTRY["url"] and f["url_origin"] == "source"
+    with pytest.raises(ValueError):
+        intake.complete(task["id"])                       # not accepted yet
+    assert intake.accept_prefilled(task["id"]) == 1
+    r = intake.complete(task["id"], do_embed=False)
+    assert r["status"] == "done" and r["failed"] == 0
+    # next session: URL comes from the earlier accepted file
+    assert intake.sync() == 0                             # has a document now
+
+
+def test_mhtml_main_page_and_address():
+    mh = (b"From: <Saved by Blink>\r\nSnapshot-Content-Location: https://x.test/terms\r\nMIME-Version: 1.0\r\n"
+          b"Content-Type: multipart/related; type=\"text/html\"; boundary=\"B\"\r\n\r\n--B\r\n"
+          b"Content-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n"
+          b"Content-Location: https://x.test/terms\r\n\r\n<html><head><meta charset=3D\"utf-8\"></head>"
+          b"<body><h1>T=C4=81</h1></body></html>\r\n--B\r\nContent-Type: text/css\r\n"
+          b"Content-Location: https://x.test/a.css\r\n\r\nbody{}\r\n--B--\r\n")
+    html, url = intake.from_mhtml(mh)
+    assert url == "https://x.test/terms" and "Tā".encode() in html and b"charset=\"utf-8\"" in html
+
+
+def test_reopen_duplicate_reprocess_and_dismiss_keeps_history(src):
+    intake.sync()
+    tid = next(t for t in intake.list_tasks() if t["source_id"] == SRC)["id"]
+    intake.add_file(tid, "terms.html", HTML)
+    intake.accept_prefilled(tid)
+    assert intake.complete(tid, do_embed=False)["status"] == "done"
+    f = intake.get_task(tid)["files"][0]
+    intake.reopen_file(f["id"])
+    dup = intake.add_file(tid, "terms.html", HTML)
+    assert dup["duplicate"]["id"] == f["id"] and dup["same_content"]       # not added twice
+    assert len(intake.get_task(tid)["files"]) == 1
+    intake.add_file(tid, "terms.html", HTML, replace=True)                 # replace → reprocess
+    intake.accept_prefilled(tid)
+    r = intake.complete(tid, do_embed=False)
+    assert r["failed"] == 0 and r["results"][0]["outcome"] == "reprocessed in place"
+    intake.reopen(tid)
+    assert intake.dismiss(tid) == "done"                                    # history is never hidden
+    assert any(t["id"] == tid for t in intake.list_tasks("done"))
