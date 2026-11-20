@@ -50,7 +50,9 @@ def after_ingest(entry: dict, result: dict) -> None:
         with conn() as c:
             drafts = c.execute("""SELECT count(*) AS n FROM templates.generated_documents
                                   WHERE status='needs_review'""").fetchone()["n"]
-        body = (f"{ch['changed']} changed, {ch['added']} added, {ch['removed']} removed clauses "
+        kind = {"official_amendment": "Official amendment", "silent_change": "SILENT change (no new official version)"
+                }.get(ch.get("kind"), "Change")
+        body = (f"{kind}, now v{ch.get('rev')}: {ch['changed']} changed, {ch['added']} added, {ch['removed']} removed clauses "
                 f"[{ch['language']}].\nReview: `docai changes` or MCP get_diff({ch['id']}).")
         if drafts:
             body += f"\n{drafts} generated document(s) cite affected clauses and are marked needs_review."

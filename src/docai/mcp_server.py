@@ -119,6 +119,13 @@ def get_document(source_id: str | None = None, doc_id: int | None = None, langua
 
 
 @_tool
+def list_versions(source_id: str | None = None, doc_id: int | None = None, language: str | None = None) -> str:
+    """Version history of one document: docai rev (v1, v2..), official version if disclosed, effective and observed
+    dates, change_kind (official_amendment | silent_change | reparse | initial), crawled snapshot hash, diff counts."""
+    return _j(tools.list_versions(doc_id, source_id, language))
+
+
+@_tool
 def get_pages(source_id: str | None = None, doc_id: int | None = None, language: str | None = None,
               page_from: int = 1, page_to: int | None = None) -> str:
     """Text of official PDF pages (max 21 per call) plus the PDF URL, to show or verify the printed page."""

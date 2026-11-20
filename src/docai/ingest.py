@@ -265,6 +265,28 @@ def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None =
     return {"source": entry["id"], "run": run_id, **stats}
 
 
+def classify_change(old_official: str | None, new_official: str | None) -> str:
+    """New text for a known document: official_amendment when the publisher's version marker moved,
+    else silent_change (text changed with no disclosed new version, or the source has no marker)."""
+    if new_official and new_official != old_official:
+        return "official_amendment"
+    return "silent_change"
+
+
+def _official(entry: dict, meta: dict) -> str | None:
+    v = meta.get("official_version") or entry.get("version")
+    return str(v) if v else None
+
+
+def _as_date(v) -> date | None:
+    if isinstance(v, date):
+        return v
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
+
+
 def _current_doc(source_id: str, lang: str) -> dict | None:
     with conn() as c:
         return c.execute("""SELECT * FROM source.documents WHERE source_id=%s AND language=%s AND valid_to IS NULL""",
@@ -309,26 +331,42 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
 
         today = date.today()
         old_hashes: dict[str, str] = {}
+        official = _official(entry, parsed.meta)
+        eff_from = _as_date(parsed.meta.get("effective_from"))
         if current and rebuild:
             # same version, better parse: hide the old row now, delete it after embeddings were reused
             c.execute("""UPDATE source.documents SET valid_to=COALESCE(valid_from, DATE '1900-01-01'),
                          meta = meta || '{"replaced_by_rebuild": true}' WHERE id=%s""", (current["id"],))
+            rev, kind = current["rev"], "reparse"
+            official, eff_from = current["official_version"], current["effective_from"]
+            observed_from = current["observed_from"]
         elif current:
             old_hashes = {r["path"]: r["content_hash"] for r in c.execute(
                 "SELECT path, content_hash FROM clause.clauses WHERE doc_id=%s AND is_unit", (current["id"],))}
-            c.execute("UPDATE source.documents SET valid_to=%s WHERE id=%s", (today, current["id"]))
+            rev, kind = current["rev"] + 1, classify_change(current["official_version"], official)
+            eff_from = eff_from or today
+            old_eff_from = current["effective_from"] or current["valid_from"]
+            eff_to = eff_from if (old_eff_from is None or eff_from > old_eff_from) else today
+            c.execute("""UPDATE source.documents SET valid_to=%s, effective_to=%s, observed_to=now() WHERE id=%s""",
+                      (today, eff_to, current["id"]))
+            observed_from = None
+        else:
+            rev, kind, observed_from = 1, "initial", None
+            eff_from = eff_from or _as_date(entry.get("valid_from")) or _as_date(parsed.meta.get("valid_from"))
 
         doc_id = c.execute(
             """INSERT INTO source.documents (source_id, external_id, eli, title, short_title, jurisdiction, doc_type,
-                   language, version_label, valid_from, content_hash, html_snapshot_id, pdf_snapshot_id, tags, meta)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                   language, version_label, valid_from, content_hash, html_snapshot_id, pdf_snapshot_id, tags, meta,
+                   rev, official_version, effective_from, observed_from, change_kind)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,COALESCE(%s, now()),%s) RETURNING id""",
             (entry["id"], entry.get("celex") or entry.get("external_id"), parsed.eli, parsed.title, parsed.short_title,
              entry.get("jurisdiction", reader.jurisdiction), parsed.doc_type or entry.get("doc_type", "act"), lang,
              entry.get("version"),
              (current["valid_from"] if rebuild else today) if current
              else (entry.get("valid_from") or parsed.meta.get("valid_from")),
              shash, html_snap, pdf_snap,
-             entry.get("tags", []), Jsonb(parsed.meta)),
+             entry.get("tags", []), Jsonb(parsed.meta),
+             rev, official, eff_from, observed_from, kind),
         ).fetchone()["id"]
 
         ids = [r["id"] for r in c.execute("SELECT nextval('clause.clauses_id_seq') AS id FROM generate_series(1, %s)",
@@ -354,10 +392,13 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
                     "removed": sorted(set(old_hashes) - set(new_hashes)),
                     "changed": sorted(p for p in new_hashes.keys() & old_hashes.keys()
                                       if new_hashes[p] != old_hashes[p])}
-            ch = c.execute("""INSERT INTO crawl.changes (source_id, language, old_document_id, new_document_id, diff)
-                              VALUES (%s,%s,%s,%s,%s) RETURNING id""",
-                           (entry["id"], lang, current["id"], doc_id, Jsonb(diff))).fetchone()["id"]
-            stats["changes"].append({"id": ch, "language": lang, "added": len(diff["added"]),
+            ch = c.execute("""INSERT INTO crawl.changes (source_id, language, old_document_id, new_document_id, diff,
+                                                         change_kind, old_official, new_official)
+                              VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                           (entry["id"], lang, current["id"], doc_id, Jsonb(diff), kind,
+                            current["official_version"], official)).fetchone()["id"]
+            stats["changes"].append({"id": ch, "language": lang, "kind": kind, "rev": rev,
+                                     "added": len(diff["added"]),
                                      "changed": len(diff["changed"]), "removed": len(diff["removed"])})
             # Drafts citing a changed or removed clause need a human look.
             touched = diff["changed"] + diff["removed"]

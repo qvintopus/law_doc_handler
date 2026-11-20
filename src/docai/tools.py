@@ -24,7 +24,9 @@ def _resolve_doc(c, doc_id: int | None, source_id: str | None, language: str | N
 
 def _doc_meta(d: dict) -> dict:
     return {k: d[k] for k in ("id", "source_id", "external_id", "eli", "title", "short_title", "jurisdiction",
-                              "doc_type", "language", "valid_from", "valid_to", "page_count", "tags")}
+                              "doc_type", "language", "valid_from", "valid_to", "page_count", "tags",
+                              "rev", "official_version", "effective_from", "effective_to",
+                              "observed_from", "observed_to", "change_kind")} | {"version": f"v{d['rev']}"}
 
 
 def list_documents(scope: Scope | None = None) -> list[dict]:
@@ -42,6 +44,33 @@ def list_documents(scope: Scope | None = None) -> list[dict]:
     return [{**_doc_meta(r), "clauses": r["clauses"], "embedded": r["embedded"], "summary": r["summary"],
              "source": links.public(sources.get(r["id"], {})), "viewer_url": links.viewer(r["id"])}
             for r in rows]
+
+
+def list_versions(doc_id: int | None = None, source_id: str | None = None, language: str | None = None) -> dict:
+    """Every stored version of one document (same source + language), newest first. rev = docai's own counter;
+    official_version = the publisher's marker when it discloses one; change_kind says how it arose
+    (official_amendment | silent_change = text moved without a new official version | reparse | initial).
+    in_force = effective dates cover today. Snapshot hash/ref/fetched_at identify the crawled bytes."""
+    with conn() as c:
+        d = _resolve_doc(c, doc_id, source_id, language)
+        rows = c.execute(
+            """SELECT d.id AS doc_id, d.rev, d.official_version, d.change_kind, d.effective_from, d.effective_to,
+                      d.observed_from, d.observed_to, d.valid_to IS NULL AS current, d.content_hash AS structure_hash,
+                      d.page_count, s.id AS snapshot_id, s.fetched_at, s.content_hash AS snapshot_hash, s.file_ref,
+                      (SELECT diff FROM crawl.changes ch WHERE ch.new_document_id = d.id ORDER BY ch.id DESC LIMIT 1) AS diff,
+                      (SELECT count(*) FROM clause.clauses x WHERE x.doc_id = d.id) AS clauses
+               FROM source.documents d LEFT JOIN crawl.snapshots s ON s.id = d.html_snapshot_id
+               WHERE d.source_id=%s AND d.language=%s ORDER BY d.rev DESC""", (d["source_id"], d["language"])).fetchall()
+    today = datetime.now(timezone.utc).date()
+    out = []
+    for r in rows:
+        diff = r.pop("diff") or {}
+        r["version"] = f"v{r['rev']}"
+        r["in_force"] = (r["effective_from"] is None or r["effective_from"] <= today) and \
+                        (r["effective_to"] is None or r["effective_to"] > today)
+        r["changes"] = {k: len(diff.get(k, [])) for k in ("added", "removed", "changed")} if diff else None
+        out.append(r)
+    return {"source_id": d["source_id"], "language": d["language"], "versions": out}
 
 
 def get_document(doc_id: int | None = None, source_id: str | None = None, language: str | None = None,
@@ -284,7 +313,7 @@ def list_changes(review_status: str | None = "new", source_id: str | None = None
     with conn() as c:
         return c.execute(
             """SELECT id, source_id, language, detected_at, review_status, old_document_id, new_document_id,
-                      jsonb_array_length(diff->'added') AS added, jsonb_array_length(diff->'changed') AS changed,
+                      change_kind, old_official, new_official, jsonb_array_length(diff->'added') AS added, jsonb_array_length(diff->'changed') AS changed,
                       jsonb_array_length(diff->'removed') AS removed
                FROM crawl.changes WHERE (%s::text IS NULL OR review_status=%s) AND (%s::text IS NULL OR source_id=%s)
                ORDER BY detected_at DESC LIMIT %s""",

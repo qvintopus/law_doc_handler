@@ -73,6 +73,9 @@ class RiigiTeataja(Reader):
                     info[k] = v.strip()
             info["valid_from"] = (meta.findtext("kehtivus/kehtivuseAlgus") or "")[:10] or None
             info["valid_to"] = (meta.findtext("kehtivus/kehtivuseLopp") or "")[:10] or None
+            info["effective_from"] = info["valid_from"]
+            if info.get("globaalID"):
+                info["official_version"] = info["globaalID"]      # one id per consolidated text
         nodes: list[Node] = []
         for el in root:
             nodes.extend(self._walk(el, ""))

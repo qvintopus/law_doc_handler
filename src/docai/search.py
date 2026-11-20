@@ -6,7 +6,7 @@ and `exclude` are guarantees, not post-filters.
 import math
 import re
 import time
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 import numpy as np
@@ -40,15 +40,22 @@ class Scope(BaseModel):
     exclude_paths: list[str] = Field(default_factory=list, description="path prefixes to drop, e.g. 'Recitals'")
     kinds: list[Literal["operative", "recital", "annex"]] = Field(
         default_factory=list, description="only these kinds of text; empty = all. operative = articles and their parts")
-    as_of: date | None = Field(None, description="read the law as it stood on this date; default = current")
+    as_of: date | None = Field(None, description="read the law as in force on this date (legal axis, effective dates); "
+                                                 "default = current")
+    observed_at: datetime | None = Field(None, description="read what docai held at this moment (crawl axis); "
+                                                           "combine with as_of for 'in force on X as we knew it on Y'")
 
 
 def scope_sql(s: Scope, c: str = "c", d: str = "d") -> tuple[str, list]:
     w, p = [], []
     if s.as_of:
-        w.append(f"({d}.valid_from IS NULL OR {d}.valid_from <= %s) AND ({d}.valid_to IS NULL OR {d}.valid_to > %s)")
+        w.append(f"({d}.effective_from IS NULL OR {d}.effective_from <= %s) AND "
+                 f"({d}.effective_to IS NULL OR {d}.effective_to > %s)")
         p += [s.as_of, s.as_of]
-    else:
+    if s.observed_at:
+        w.append(f"{d}.observed_from <= %s AND ({d}.observed_to IS NULL OR {d}.observed_to > %s)")
+        p += [s.observed_at, s.observed_at]
+    if not s.as_of and not s.observed_at:
         w.append(f"{d}.valid_to IS NULL")
     for col, vals in (("source_id", s.source_ids), ("id", s.doc_ids), ("jurisdiction", s.jurisdiction),
                       ("doc_type", s.doc_type), ("language", s.language)):

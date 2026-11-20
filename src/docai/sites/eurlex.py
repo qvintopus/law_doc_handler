@@ -154,9 +154,10 @@ class EurLex(Reader):
 
         celex = entry["celex"]
         used = effective_celex(entry)
-        meta = {"celex": celex}
+        meta = {"celex": celex, "official_version": celex}
         if used != celex:
-            meta |= {"consolidated_celex": used, "consolidated_date": f"{used[-8:-4]}-{used[-4:-2]}-{used[-2:]}"}
+            d = f"{used[-8:-4]}-{used[-4:-2]}-{used[-2:]}"
+            meta |= {"consolidated_celex": used, "consolidated_date": d, "official_version": used, "effective_from": d}
         nodes = apply_parts(nodes, entry.get("parts"))
         return ParsedDoc(
             title=title, nodes=nodes, short_title=entry.get("title"),

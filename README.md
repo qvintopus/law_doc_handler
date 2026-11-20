@@ -169,6 +169,15 @@ Unchanged fetches double the recrawl interval (capped); a change resets it to th
 A real change creates a new version (old one gets `valid_to`), a clause-level diff in `crawl.changes`, a notice,
 and marks generated drafts citing changed clauses as `needs_review`.
 
+**Versions.** Each (source, language) has docai's own counter `rev` (v1, v2…) independent of the publisher.
+`official_version` = the publisher's marker when disclosed (EUR-Lex consolidated CELEX, Riigi Teataja text id,
+manifest `version`); `change_kind` = `initial` | `official_amendment` (marker moved) | `silent_change` (text moved,
+no new official version, or the source has no marker) | `reparse` (same text, better parser). Two time axes:
+legal `effective_from/to` (may be future) and crawl `observed_from/to`. `Scope.as_of` filters the legal axis,
+`Scope.observed_at` the crawl axis ("what we held then"). `GET /documents/{id}/versions` / MCP `list_versions`
+list history with snapshot hash and diff counts. Note: without `as_of`, "current" = latest observed version,
+even if its `effective_from` is still in the future.
+
 ## Layout
 
 ```

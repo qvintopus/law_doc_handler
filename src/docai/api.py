@@ -95,6 +95,12 @@ def get_document(doc_id: int, part: Literal["meta", "toc", "full"] = "toc", from
     return _guard(tools.get_document, doc_id=doc_id, part=part, from_path=from_path)
 
 
+@app.get("/documents/{doc_id}/versions")
+def document_versions(doc_id: int):
+    """All stored versions of this document: own rev, official version, effective/observed dates, change kind."""
+    return _guard(tools.list_versions, doc_id=doc_id)
+
+
 @app.get("/documents/{doc_id}/reader")
 def get_reader_view(doc_id: int):
     """Whole document for the web reader: metadata, provenance links, other languages, all clauses in order."""
