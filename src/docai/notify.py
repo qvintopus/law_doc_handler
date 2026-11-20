@@ -52,7 +52,7 @@ def after_ingest(entry: dict, result: dict) -> None:
                                   WHERE status='needs_review'""").fetchone()["n"]
         kind = {"official_amendment": "Official amendment", "silent_change": "SILENT change (no new official version)"
                 }.get(ch.get("kind"), "Change")
-        body = (f"{kind}, now v{ch.get('rev')}: {ch['changed']} changed, {ch['added']} added, {ch['removed']} removed clauses "
+        body = (f"{kind}, now v{ch.get('rev')}: {ch['changed']} changed, {ch['added']} added, {ch['removed']} removed, {ch.get('moved', 0)} moved clauses "
                 f"[{ch['language']}].\nReview: `docai changes` or MCP get_diff({ch['id']}).")
         if drafts:
             body += f"\n{drafts} generated document(s) cite affected clauses and are marked needs_review."

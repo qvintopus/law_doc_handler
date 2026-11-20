@@ -5,7 +5,7 @@ from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
-from . import links, tools
+from . import graph, links, tools
 from .search import Scope
 
 INSTRUCTIONS = """Legal document database (EU and Baltic law, marketplace terms).
@@ -167,6 +167,57 @@ def list_changes(review_status: Literal["new", "seen", "accepted", "ignored"] | 
                  source_id: str | None = None) -> str:
     """Detected document changes (new versions) awaiting review, with counts of added/changed/removed clauses."""
     return _j(tools.list_changes(review_status, source_id))
+
+
+@_tool
+def get_graph(clause_id: int, depth: int = 1, types: list[str] | None = None) -> str:
+    """Clause graph around a clause (stable across versions): typed edges (references, transposes, amends, depends_on,
+    conflicts_with, equivalent, derived_from_template, ...) with provenance, confidence and status
+    (proposed | confirmed). depth 1-3. Use depends_on / derived_from_template to see templates and drafts built on it."""
+    return _j(graph.get_graph(clause_id=clause_id, depth=depth, types=types))
+
+
+@_tool
+def list_edges(clause_id: int | None = None, type: str | None = None, status: str | None = None,
+               direction: Literal["out", "in", "both"] = "both") -> str:
+    """Edges of one clause (or all edges of a type/status, e.g. status='proposed' = awaiting a lawyer)."""
+    return _j(graph.list_edges(clause_id=clause_id, type=type, status=status, direction=direction))
+
+
+@_tool
+def propose_edge(from_clause_id: int, to_clause_id: int, type: str, confidence: float | None = None) -> str:
+    """Propose a relation between two clauses (e.g. conflicts_with, depends_on). Stored as 'proposed': a lawyer confirms."""
+    return _j(graph.add_edge(from_clause_id, to_clause_id, type, "claude", "ai", confidence))
+
+
+@_tool
+def confirm_edge(edge_id: int, status: Literal["confirmed", "rejected"] = "confirmed", reviewer: str = "claude") -> str:
+    """Confirm or reject a proposed edge."""
+    return _j(graph.review_edge(edge_id, status, reviewer))
+
+
+@_tool
+def get_clause_history(clause_id: int) -> str:
+    """All versions of one clause (same canonical id across document versions), with the path it had in each."""
+    return _j(graph.clause_history(clause_id=clause_id))
+
+
+@_tool
+def list_vocabulary() -> str:
+    """The lawyer-owned tag vocabulary (term, definition, confirmed clause count)."""
+    return _j(graph.list_vocabulary())
+
+
+@_tool
+def tag_clause(clause_id: int, term: str, status: Literal["proposed", "confirmed", "rejected"] = "proposed") -> str:
+    """Tag a clause with a vocabulary term. AI tags stay 'proposed' until a lawyer confirms."""
+    return _j(graph.tag_clause(clause_id, term, status, "claude"))
+
+
+@_tool
+def find_tagged_clauses(term: str, status: str | None = "confirmed") -> str:
+    """Current clauses carrying a tag (default: confirmed only)."""
+    return _j(graph.clauses_with_tag(term, status))
 
 
 @_tool

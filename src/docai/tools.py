@@ -314,7 +314,8 @@ def list_changes(review_status: str | None = "new", source_id: str | None = None
         return c.execute(
             """SELECT id, source_id, language, detected_at, review_status, old_document_id, new_document_id,
                       change_kind, old_official, new_official, jsonb_array_length(diff->'added') AS added, jsonb_array_length(diff->'changed') AS changed,
-                      jsonb_array_length(diff->'removed') AS removed
+                      jsonb_array_length(diff->'removed') AS removed,
+                      jsonb_array_length(coalesce(diff->'moved', '[]'::jsonb)) AS moved
                FROM crawl.changes WHERE (%s::text IS NULL OR review_status=%s) AND (%s::text IS NULL OR source_id=%s)
                ORDER BY detected_at DESC LIMIT %s""",
             (review_status, review_status, source_id, source_id, limit)).fetchall()
@@ -326,13 +327,19 @@ def get_diff(change_id: int, max_items: int = 30) -> dict:
         if not ch:
             raise LookupError(f"change {change_id} not found")
         items = []
-        for kind in ("changed", "added", "removed"):
-            for path in ch["diff"].get(kind, [])[:max_items]:
+        moved = {m["to"]: m for m in ch["diff"].get("moved", [])}      # new path → {from, edited}
+        for kind in ("changed", "added", "removed", "moved"):
+            for entry in ch["diff"].get(kind, [])[:max_items]:
+                path = entry["to"] if kind == "moved" else entry
+                old_path = entry["from"] if kind == "moved" else moved.get(path, {}).get("from", path)
+                if kind == "moved" and entry["edited"]:
+                    continue                                             # shown as changed, with moved_from
                 old = c.execute("SELECT full_text FROM clause.clauses WHERE doc_id=%s AND path=%s",
-                                (ch["old_document_id"], path)).fetchone() if kind != "added" else None
+                                (ch["old_document_id"], old_path)).fetchone() if kind != "added" else None
                 new = c.execute("SELECT full_text FROM clause.clauses WHERE doc_id=%s AND path=%s",
                                 (ch["new_document_id"], path)).fetchone() if kind != "removed" else None
-                items.append({"kind": kind, "path": path, "old": old and old["full_text"], "new": new and new["full_text"]})
+                items.append({"kind": kind, "path": path, "old": old and old["full_text"], "new": new and new["full_text"],
+                              **({"moved_from": old_path} if old_path != path else {})})
     return {"change": {k: ch[k] for k in ("id", "source_id", "language", "detected_at", "review_status")}, "items": items}
 
 

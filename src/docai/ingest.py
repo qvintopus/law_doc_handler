@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from psycopg.types.json import Jsonb
 
-from . import embed, files
+from . import embed, files, graph
 from .config import settings
 from .crawl import discover, state
 from .crawl.browser import fetcher_for
@@ -330,7 +330,6 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
             return None
 
         today = date.today()
-        old_hashes: dict[str, str] = {}
         official = _official(entry, parsed.meta)
         eff_from = _as_date(parsed.meta.get("effective_from"))
         if current and rebuild:
@@ -341,8 +340,6 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
             official, eff_from = current["official_version"], current["effective_from"]
             observed_from = current["observed_from"]
         elif current:
-            old_hashes = {r["path"]: r["content_hash"] for r in c.execute(
-                "SELECT path, content_hash FROM clause.clauses WHERE doc_id=%s AND is_unit", (current["id"],))}
             rev, kind = current["rev"] + 1, classify_change(current["official_version"], official)
             eff_from = eff_from or today
             old_eff_from = current["effective_from"] or current["valid_from"]
@@ -373,35 +370,41 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
                                           (len(rows),))]
         for r, i in zip(rows, ids):
             r["id"] = i
+        # stable identity: match against the version being replaced (moved / edited clauses keep their canonical id)
+        gdiff = graph.assign_canonical(c, entry["id"], lang, rows, current["id"] if current else None)
         with c.cursor() as cur:
             with cur.copy("""COPY clause.clauses (id, doc_id, parent_id, ord, path, ancestors, level, label, heading,
-                                text, full_text, is_unit, page_start, page_end, content_hash) FROM STDIN""") as cp:
+                                text, full_text, is_unit, page_start, page_end, content_hash, canonical_id, moved_from)
+                             FROM STDIN""") as cp:
                 for r in rows:
                     cp.write_row((r["id"], doc_id, ids[r["parent_idx"]] if r["parent_idx"] is not None else None,
                                   r["ord"], r["path"], r["ancestors"], r["level"], r["label"], r["heading"], r["text"],
                                   r["full_text"], r["is_unit"], r.get("page_start"), r.get("page_end"),
-                                  r["content_hash"]))
+                                  r["content_hash"], r["canonical_id"], r["moved_from"]))
         if pages:
             _store_pages(c, doc_id, pages, rows, update_clauses=False)   # pages already in the COPY
         _store_definitions(c, doc_id, rows)
         _store_references(c, doc_id, rows, parsed.meta.get("references", []))
+        graph.sync_parser_edges(c, doc_id, rows, parsed.meta.get("references", []))
+        try:
+            with c.transaction():
+                graph.resolve_edges(c, doc_id)
+        except Exception as e:                      # never fail ingest over edge resolution
+            log.warning("edge resolution skipped for doc %s: %s", doc_id, e)
 
         if current and not rebuild:
-            new_hashes = {r["path"]: r["content_hash"] for r in rows if r["is_unit"]}
-            diff = {"added": sorted(set(new_hashes) - set(old_hashes)),
-                    "removed": sorted(set(old_hashes) - set(new_hashes)),
-                    "changed": sorted(p for p in new_hashes.keys() & old_hashes.keys()
-                                      if new_hashes[p] != old_hashes[p])}
+            diff = gdiff
             ch = c.execute("""INSERT INTO crawl.changes (source_id, language, old_document_id, new_document_id, diff,
                                                          change_kind, old_official, new_official)
                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                            (entry["id"], lang, current["id"], doc_id, Jsonb(diff), kind,
                             current["official_version"], official)).fetchone()["id"]
             stats["changes"].append({"id": ch, "language": lang, "kind": kind, "rev": rev,
-                                     "added": len(diff["added"]),
+                                     "added": len(diff["added"]), "moved": len(diff["moved"]),
                                      "changed": len(diff["changed"]), "removed": len(diff["removed"])})
             # Drafts citing a changed or removed clause need a human look.
-            touched = diff["changed"] + diff["removed"]
+            moved_to = {m["to"]: m["from"] for m in diff["moved"]}
+            touched = [moved_to.get(p, p) for p in diff["changed"]] + diff["removed"]
             if touched:
                 c.execute("""UPDATE templates.generated_documents g SET status='needs_review'
                              WHERE status <> 'needs_review' AND EXISTS (

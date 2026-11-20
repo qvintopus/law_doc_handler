@@ -12,6 +12,7 @@ ambiguous neighbours (e.g. Art. 12(3), margin 0.009, nearest is the wrong paragr
 """
 import logging
 
+from . import graph
 from .db import conn
 
 log = logging.getLogger(__name__)
@@ -55,6 +56,27 @@ def _best(c, nat_doc: int, eu_doc: int) -> list[dict]:
     return out
 
 
+def _write_edges(c, nat_doc: int, eu_ids: list[int], fwd: list[tuple]) -> None:
+    """Mirror the matches as `equivalent` graph edges (proposed, provenance embedding) between canonical ids. Earlier
+    proposed edges for this pair are replaced; confirmed or rejected ones are left alone."""
+    try:
+        with c.transaction():
+            c.execute("""DELETE FROM clause.edges e WHERE e.type='equivalent' AND e.provenance='embedding'
+                           AND e.status='proposed'
+                           AND e.from_canonical IN (SELECT canonical_id FROM clause.clauses WHERE doc_id=%s)
+                           AND e.to_canonical IN (SELECT canonical_id FROM clause.clauses WHERE id = ANY(%s))""",
+                      (nat_doc, eu_ids))
+            canon = {r["id"]: r["canonical_id"] for r in c.execute(
+                "SELECT id, canonical_id FROM clause.clauses WHERE canonical_id IS NOT NULL AND (doc_id=%s OR id = ANY(%s))",
+                (nat_doc, eu_ids))}
+            for a, b, sim in fwd:
+                if a in canon and b in canon:
+                    graph.upsert_edge(c, canon[a], canon[b], "equivalent", "embedding", float(sim), "proposed",
+                                      {"method": METHOD})
+    except Exception as e:                       # migration 010 not applied yet
+        log.warning("equivalent edges not written: %s", e)
+
+
 def build(doc_id: int | None = None) -> dict:
     """(Re)build equivalents for every national doc ↔ transposed EU act pair touching `doc_id` (all when None).
     Needs both sides embedded; pairs without vectors simply produce nothing."""
@@ -73,10 +95,12 @@ def build(doc_id: int | None = None) -> dict:
             c.execute("""DELETE FROM clause.equivalents WHERE (clause_id IN (SELECT id FROM clause.clauses WHERE doc_id=%s)
                          AND equivalent_id = ANY(%s)) OR (equivalent_id IN (SELECT id FROM clause.clauses WHERE doc_id=%s)
                          AND clause_id = ANY(%s))""", (p["nat_doc"], eu_ids, p["nat_doc"], eu_ids))
-            rows = []
+            rows, fwd = [], []
             for m in matches:
                 for eid in by_path.get(m["eu_path"], [m["eu_id"]]):
                     rows += [(m["nat_id"], eid, m["sim"]), (eid, m["nat_id"], m["sim"])]
+                    fwd.append((m["nat_id"], eid, m["sim"]))
+            _write_edges(c, p["nat_doc"], eu_ids, fwd)
             if rows:
                 with c.cursor() as cur:
                     cur.executemany("""INSERT INTO clause.equivalents (clause_id, equivalent_id, sim, method)

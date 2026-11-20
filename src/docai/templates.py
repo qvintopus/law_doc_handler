@@ -18,7 +18,7 @@ import yaml
 from docxtpl import DocxTemplate
 from psycopg.types.json import Jsonb
 
-from . import files, links
+from . import files, graph, links
 from .config import settings
 from .db import conn
 from .tools import get_clauses
@@ -54,10 +54,20 @@ def sync(directory: Path | None = None) -> list[dict]:
                              instructions) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
                       (meta["id"], version, meta["name"], meta.get("language", "en"), ref, Jsonb(variables),
                        Jsonb(meta.get("legal_basis", [])), meta.get("instructions")))
+        _link_basis(meta["id"], meta.get("language", "en"), _resolve_basis(meta.get("legal_basis", [])))
         missing = [lb for lb in meta.get("legal_basis", []) if not _resolve_basis([lb])]
         out.append({"id": meta["id"], "version": version, "status": "new" if version == 1 else "updated",
                     "missing_legal_basis": missing})
     return out
+
+
+def _link_basis(template_id: str, language: str, basis: list[dict]) -> None:
+    """Graph: template depends_on its legal-basis clauses. Never fails the sync."""
+    try:
+        with conn() as c:
+            graph.link_template(c, template_id, language, [x["clause_id"] for x in basis])
+    except Exception as e:
+        log.warning("template graph links skipped for %s: %s", template_id, e)
 
 
 def _latest(c, template_id: str, version: int | None = None) -> dict:
@@ -141,6 +151,11 @@ def render(template_id: str, values: dict, cited_clause_ids: list[int] | None = 
                               cited_clause_ids, docx_ref, pdf_ref, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                         (t["id"], t["version"], Jsonb(json.loads(json.dumps(values, default=str))), all_ids,
                          docx_ref, pdf_ref, created_by)).fetchone()["id"]
+        try:
+            with c.transaction():
+                graph.link_generated(c, gid, t["id"], all_ids)
+        except Exception as e:
+            log.warning("graph links skipped for generated document %s: %s", gid, e)
     return {"id": gid, "template": t["id"], "version": t["version"], "status": "draft",
             "docx": links.file_url(docx_ref), "pdf": links.file_url(pdf_ref),
             "cited": [x["citation"] for x in basis + cited]}

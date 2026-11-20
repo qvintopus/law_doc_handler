@@ -178,6 +178,17 @@ legal `effective_from/to` (may be future) and crawl `observed_from/to`. `Scope.a
 list history with snapshot hash and diff counts. Note: without `as_of`, "current" = latest observed version,
 even if its `effective_from` is still in the future.
 
+**Clause graph.** Every clause has a stable `canonical_id` (per source+language) that survives new versions: a new
+version is matched to the old one by identical text, then similar text (renumbered/moved/edited), then same path;
+the rest is added/deleted. `crawl.changes.diff` lists added/removed/changed/**moved**. `clause.edges` are typed
+(references, transposes, amends, depends_on, conflicts_with, equivalent, derived_from_template, ...) with provenance
+(parser|embedding|ai|human), confidence and status (proposed|confirmed|rejected); only humans confirm. Parser
+references and EU↔national equivalents are written as edges automatically; templates `depends_on` their legal basis
+and drafts are `derived_from_template` + `depends_on` cited clauses. Tags use a lawyer-owned vocabulary
+(`clause.vocabulary`, `clause.tags`; AI tags stay proposed). REST: `/clauses/{id}/graph|history|tags`, `/edges`,
+`/edges/{id}/review`, `/vocabulary`, `/tags/{term}/clauses`. MCP: `get_graph`, `list_edges`, `propose_edge`,
+`confirm_edge`, `get_clause_history`, `list_vocabulary`, `tag_clause`, `find_tagged_clauses`.
+
 ## Layout
 
 ```

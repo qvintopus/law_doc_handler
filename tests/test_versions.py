@@ -33,7 +33,7 @@ def test_versions_flow():
     ingest.load_manifest = lambda *a, **k: {sid: entry}
     try:
         for body in ("<h1>T</h1><p>1. Alpha text one.</p>", "<h1>T</h1><p>1. Alpha text two.</p>"):
-            upload_bytes(entry, body.encode(), "t.html", url="https://example.test/terms", do_embed=False)
+            upload_bytes(entry, body.encode(), "t.html", original_url="https://example.test/terms", do_embed=False)
         with conn() as c:
             did = c.execute("SELECT id FROM source.documents WHERE source_id=%s AND valid_to IS NULL", (sid,)).fetchone()["id"]
         v = tools.list_versions(doc_id=did)["versions"]

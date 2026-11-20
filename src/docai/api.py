@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import embed, files, intake, links, mcp_server, templates, tools
+from . import embed, files, graph, intake, links, mcp_server, templates, tools
 from .auth import ApiKeyMiddleware
 from .search import Scope
 
@@ -287,6 +287,89 @@ def list_changes(review_status: str | None = "new", source_id: str | None = None
 @app.get("/changes/{change_id}")
 def get_diff(change_id: int):
     return _guard(tools.get_diff, change_id)
+
+
+# ── clause graph ──
+@app.get("/clauses/{clause_id}/graph")
+def clause_graph(clause_id: int, depth: int = 1, types: str | None = None, include_rejected: bool = False):
+    """Neighbourhood of a clause by canonical id: typed edges with provenance, confidence and review status."""
+    return _guard(graph.get_graph, clause_id=clause_id, depth=depth,
+                  types=types.split(",") if types else None, include_rejected=include_rejected)
+
+
+@app.get("/clauses/{clause_id}/history")
+def clause_history(clause_id: int):
+    """Every stored version of this clause (same canonical id), with the path it had then."""
+    return _guard(graph.clause_history, clause_id=clause_id)
+
+
+@app.get("/clauses/{clause_id}/tags")
+def clause_tags(clause_id: int):
+    return _guard(graph.clause_tags, clause_id)
+
+
+class TagBody(BaseModel):
+    term: str
+    status: Literal["proposed", "confirmed", "rejected"] = "proposed"
+    by: str = "web"
+
+
+@app.post("/clauses/{clause_id}/tags")
+def tag_clause(clause_id: int, body: TagBody):
+    """AI proposes (status proposed); a lawyer confirms or rejects with the same call."""
+    return _guard(graph.tag_clause, clause_id, body.term, body.status, body.by)
+
+
+@app.get("/vocabulary")
+def vocabulary():
+    return graph.list_vocabulary()
+
+
+class TermBody(BaseModel):
+    term: str
+    definition: str | None = None
+    owner: str | None = None
+
+
+@app.post("/vocabulary")
+def add_term(body: TermBody):
+    return _guard(graph.add_term, body.term, body.definition, body.owner)
+
+
+@app.get("/tags/{term}/clauses")
+def tagged_clauses(term: str, status: str | None = "confirmed"):
+    return graph.clauses_with_tag(term, status)
+
+
+@app.get("/edges")
+def list_edges(clause_id: int | None = None, type: str | None = None, status: str | None = None,
+               direction: Literal["out", "in", "both"] = "both", limit: int = 200):
+    return _guard(graph.list_edges, clause_id=clause_id, type=type, status=status, direction=direction, limit=limit)
+
+
+class EdgeBody(BaseModel):
+    from_clause_id: int
+    to_clause_id: int
+    type: str
+    provenance: Literal["ai", "human"] = "human"
+    created_by: str = "web"
+    confidence: float | None = None
+
+
+@app.post("/edges")
+def add_edge(body: EdgeBody):
+    return _guard(graph.add_edge, body.from_clause_id, body.to_clause_id, body.type, body.created_by,
+                  body.provenance, body.confidence)
+
+
+class EdgeReview(BaseModel):
+    status: Literal["confirmed", "rejected", "proposed"]
+    reviewer: str = "web"
+
+
+@app.post("/edges/{edge_id}/review")
+def review_edge(edge_id: int, body: EdgeReview):
+    return _guard(graph.review_edge, edge_id, body.status, body.reviewer)
 
 
 @app.post("/changes/{change_id}/{review_status}")
