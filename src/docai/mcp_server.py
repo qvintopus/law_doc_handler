@@ -5,7 +5,7 @@ from typing import Literal
 
 from mcp.server.fastmcp import FastMCP
 
-from . import graph, links, tools
+from . import alerts, graph, links, tools
 from .search import Scope
 
 INSTRUCTIONS = """Legal document database (EU and Baltic law, marketplace terms).
@@ -167,6 +167,33 @@ def list_changes(review_status: Literal["new", "seen", "accepted", "ignored"] | 
                  source_id: str | None = None) -> str:
     """Detected document changes (new versions) awaiting review, with counts of added/changed/removed clauses."""
     return _j(tools.list_changes(review_status, source_id))
+
+
+@_tool
+def list_alerts(review_status: Literal["new", "confirmed", "dismissed"] | None = "new", source_id: str | None = None,
+                template_id: str | None = None) -> str:
+    """Alerts: clauses that changed/were removed and that templates, drafts, other clauses or a watch-list depend on,
+    with old/new text, effective date and the affected items. Review with review_alert."""
+    return _j(alerts.list_alerts(review_status, source_id, template_id))
+
+
+@_tool
+def review_alert(alert_id: int, status: Literal["new", "confirmed", "dismissed"] = "confirmed",
+                 impact_note: str | None = None, reviewer: str = "claude") -> str:
+    """Confirm/dismiss an alert and record the impact note."""
+    return _j(alerts.review_alert(alert_id, status, impact_note, reviewer))
+
+
+@_tool
+def list_watchlists() -> str:
+    """Watch-lists (clauses or whole sources to follow)."""
+    return _j(alerts.list_watchlists())
+
+
+@_tool
+def watch(watchlist_id: int, clause_id: int | None = None, source_id: str | None = None, note: str | None = None) -> str:
+    """Add a clause (stable across versions) or a whole source to a watch-list."""
+    return _j(alerts.add_watch_item(watchlist_id, clause_id, source_id, note))
 
 
 @_tool

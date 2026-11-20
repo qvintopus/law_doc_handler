@@ -189,6 +189,13 @@ and drafts are `derived_from_template` + `depends_on` cited clauses. Tags use a 
 `/edges/{id}/review`, `/vocabulary`, `/tags/{term}/clauses`. MCP: `get_graph`, `list_edges`, `propose_edge`,
 `confirm_edge`, `get_clause_history`, `list_vocabulary`, `tag_clause`, `find_tagged_clauses`.
 
+**Alerts.** On each new version, every changed/removed clause that something depends on becomes an `ops.alerts` row:
+templates and drafts (`depends_on`/`derived_from_template`, up to 3 hops), linked clauses (transposes, implements,
+equivalent, amends, references; one hop) or a watch-list item. It holds old/new text, effective date, change kind
+(official vs silent), provenance links and the affected items; a lawyer reviews it and writes the impact note.
+REST: `GET /alerts`, `GET /alerts/{id}`, `POST /alerts/{id}/review`; watch-lists (clause or whole source):
+`/watchlists`, `/watchlists/{id}/items`. MCP: `list_alerts`, `review_alert`, `list_watchlists`, `watch`.
+
 ## Layout
 
 ```

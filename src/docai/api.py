@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import embed, files, graph, intake, links, mcp_server, templates, tools
+from . import alerts, embed, files, graph, intake, links, mcp_server, templates, tools
 from .auth import ApiKeyMiddleware
 from .search import Scope
 
@@ -287,6 +287,72 @@ def list_changes(review_status: str | None = "new", source_id: str | None = None
 @app.get("/changes/{change_id}")
 def get_diff(change_id: int):
     return _guard(tools.get_diff, change_id)
+
+
+# ── alerts + watch-lists ──
+@app.get("/alerts")
+def list_alerts(review_status: Literal["new", "confirmed", "dismissed"] | None = "new", source_id: str | None = None,
+                template_id: str | None = None, limit: int = 50):
+    """Changed/removed clauses that templates, drafts, other clauses or a watch-list depend on."""
+    return alerts.list_alerts(review_status, source_id, template_id, limit)
+
+
+@app.get("/alerts/{alert_id}")
+def get_alert(alert_id: int):
+    return _guard(alerts.get_alert, alert_id)
+
+
+class AlertReview(BaseModel):
+    status: Literal["new", "confirmed", "dismissed"] = "confirmed"
+    impact_note: str | None = None
+    reviewer: str = "web"
+
+
+@app.post("/alerts/{alert_id}/review")
+def review_alert(alert_id: int, body: AlertReview):
+    """Lawyer confirms or dismisses an alert and writes the impact note."""
+    return _guard(alerts.review_alert, alert_id, body.status, body.impact_note, body.reviewer)
+
+
+class WatchlistBody(BaseModel):
+    name: str
+    owner: str | None = None
+
+
+class WatchItemBody(BaseModel):
+    clause_id: int | None = None
+    source_id: str | None = None
+    note: str | None = None
+
+
+@app.get("/watchlists")
+def list_watchlists():
+    return alerts.list_watchlists()
+
+
+@app.post("/watchlists")
+def create_watchlist(body: WatchlistBody):
+    return alerts.create_watchlist(body.name, body.owner)
+
+
+@app.get("/watchlists/{wid}")
+def get_watchlist(wid: int):
+    return _guard(alerts.get_watchlist, wid)
+
+
+@app.delete("/watchlists/{wid}")
+def delete_watchlist(wid: int):
+    return _guard(alerts.delete_watchlist, wid)
+
+
+@app.post("/watchlists/{wid}/items")
+def add_watch_item(wid: int, body: WatchItemBody):
+    return _guard(alerts.add_watch_item, wid, body.clause_id, body.source_id, body.note)
+
+
+@app.delete("/watchlist-items/{item_id}")
+def remove_watch_item(item_id: int):
+    return _guard(alerts.remove_watch_item, item_id)
 
 
 # ── clause graph ──

@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from psycopg.types.json import Jsonb
 
-from . import embed, files, graph
+from . import alerts, embed, files, graph
 from .config import settings
 from .crawl import discover, state
 from .crawl.browser import fetcher_for
@@ -399,7 +399,13 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
                               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                            (entry["id"], lang, current["id"], doc_id, Jsonb(diff), kind,
                             current["official_version"], official)).fetchone()["id"]
-            stats["changes"].append({"id": ch, "language": lang, "kind": kind, "rev": rev,
+            try:
+                with c.transaction():
+                    n_alerts = alerts.generate(c, ch)
+            except Exception as e:                  # never fail ingest over alerts
+                n_alerts = 0
+                log.warning("alerts not generated for change %s: %s", ch, e)
+            stats["changes"].append({"id": ch, "alerts": n_alerts, "language": lang, "kind": kind, "rev": rev,
                                      "added": len(diff["added"]), "moved": len(diff["moved"]),
                                      "changed": len(diff["changed"]), "removed": len(diff["removed"])})
             # Drafts citing a changed or removed clause need a human look.

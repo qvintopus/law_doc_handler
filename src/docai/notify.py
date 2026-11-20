@@ -54,6 +54,8 @@ def after_ingest(entry: dict, result: dict) -> None:
                 }.get(ch.get("kind"), "Change")
         body = (f"{kind}, now v{ch.get('rev')}: {ch['changed']} changed, {ch['added']} added, {ch['removed']} removed, {ch.get('moved', 0)} moved clauses "
                 f"[{ch['language']}].\nReview: `docai changes` or MCP get_diff({ch['id']}).")
+        if ch.get("alerts"):
+            body += f"\n{ch['alerts']} alert(s) on clauses that templates/drafts/other clauses depend on: `/alerts`."
         if drafts:
             body += f"\n{drafts} generated document(s) cite affected clauses and are marked needs_review."
         send("change", f"{name} changed", body, entry["id"])
