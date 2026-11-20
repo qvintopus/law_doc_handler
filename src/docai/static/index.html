@@ -1281,7 +1281,7 @@ function busy(el, label) {
   const iv = setInterval(tick, 250);
   return () => { clearInterval(iv); el.textContent = ""; };
 }
-const REASON = {blocked: "blocked", manual_source: "manual source", stale: "refresh due"};
+const REASON = {blocked: "blocked", challenge: "bot challenge", script_shell: "needs JavaScript", manual_source: "manual source", stale: "refresh due"};
 loaders.intake = async () => {
   const m = location.hash.match(/^#intake\/(\d+)/);
   m ? await intakeTask(+m[1]) : await intakeList();

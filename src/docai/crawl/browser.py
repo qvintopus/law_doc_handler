@@ -133,7 +133,13 @@ class AutoFetcher:
         if r.result == "blocked" or (r.result == "failed" and r.status in (429, 503)) \
                 or (html and (challenge(r.status, r.data) or script_shell(r.data))):
             log.info("fetch %s: %s → trying the browser", url, r.error or "challenge/script page")
-            return self.browser.get(url, respect_robots=False, extra_headers=extra_headers)
+            shell = html and not challenge(r.status, r.data)
+            b = self.browser.get(url, respect_robots=False, extra_headers=extra_headers)
+            if shell and (b.result != "ok" or script_shell(b.data or b"")):
+                return Response("blocked", r.status, duration_ms=b.duration_ms,
+                                error=f"script shell: page text is rendered by JavaScript and the browser did not "
+                                      f"get it ({b.error or 'still empty'}): {BLOCK_HINT}")
+            return b
         return r
 
 

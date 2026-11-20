@@ -76,3 +76,45 @@ def test_reopen_duplicate_reprocess_and_dismiss_keeps_history(src):
     intake.reopen(tid)
     assert intake.dismiss(tid) == "done"                                    # history is never hidden
     assert any(t["id"] == tid for t in intake.list_tasks("done"))
+
+
+def test_block_reason():
+    from docai.intake import block_reason
+    assert block_reason("script shell: page text is rendered by JavaScript") == "script_shell"
+    assert block_reason("bot challenge page: site blocks automated browsers") == "challenge"
+    assert block_reason("bot challenge (AWS WAF): use manual upload") == "challenge"
+    assert block_reason("HTTP 403 (try headless browser or manual upload)") == "blocked"
+    assert block_reason(None) == "blocked"
+
+
+def test_stale_task():
+    from docai import ingest, intake
+    from docai.db import conn
+    try:
+        with conn() as c:
+            c.execute("SELECT 1 FROM crawl.intake_tasks LIMIT 1")
+    except Exception:
+        pytest.skip("no database")
+    sid = "test-stale"
+    e = {"id": sid, "site": "webdoc", "mode": "manual", "title": "T", "url": "https://example.test/s", "language": "en",
+         "jurisdiction": "platform:test", "doc_type": "terms", "manual": {"refresh_days": 30}}
+    orig_i, orig_m = intake.load_manifest, ingest.load_manifest
+    intake.load_manifest = ingest.load_manifest = lambda *a, **k: [e] if False else {sid: e}
+    intake._entries = lambda: {sid: e}
+    try:
+        with conn() as c:
+            c.execute("DELETE FROM crawl.sources WHERE id=%s", (sid,))
+        ingest.upload_bytes(e, b"<h1>T</h1><p>1. Some terms text that is long enough to parse.</p>", "t.html",
+                            original_url=e["url"], do_embed=False)
+        with conn() as c:
+            c.execute("UPDATE source.documents SET observed_from = now() - interval '60 days' WHERE source_id=%s", (sid,))
+        intake.sync()
+        with conn() as c:
+            t = c.execute("SELECT reason FROM crawl.intake_tasks WHERE source_id=%s AND status='pending'", (sid,)).fetchone()
+        assert t and t["reason"] == "stale"
+    finally:
+        intake.load_manifest, ingest.load_manifest = orig_i, orig_m
+        import importlib
+        importlib.reload(intake)
+        with conn() as c:
+            c.execute("DELETE FROM crawl.sources WHERE id=%s", (sid,))

@@ -5,6 +5,8 @@ file (reference URL prefilled from earlier sessions) → complete() ingests ever
 """
 import json
 import logging
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import files
@@ -53,6 +55,20 @@ def _entries() -> dict[str, dict]:
     return {e["id"]: e for e in load_manifest()}
 
 
+CHALLENGE_RE = re.compile(r"(?i)challenge|captcha|anti-bot|waf")
+BLOCKED_REASONS = ("blocked", "challenge", "script_shell")
+STALE_DAYS = 90               # a manual source gets a 'stale' task when its newest copy is older (sources.yaml manual.refresh_days)
+
+
+def block_reason(err: str | None) -> str:
+    """Why a URL ended 'blocked', from the fetcher's error text."""
+    if err and err.startswith("script shell"):
+        return "script_shell"
+    if err and CHALLENGE_RE.search(err):
+        return "challenge"
+    return "blocked"
+
+
 def sync() -> int:
     """Open a task for each source that needs hands: manual sources with no document, and sources whose URLs are
     blocked by a bot challenge. Idempotent. Returns tasks opened."""
@@ -65,11 +81,19 @@ def sync() -> int:
         have_doc = {r["source_id"] for r in c.execute("SELECT DISTINCT source_id FROM source.documents").fetchall()}
         known = {r["id"] for r in c.execute("SELECT id FROM crawl.sources").fetchall()}
         want: dict[str, tuple[str, str | None]] = {}
+        newest = {r["source_id"]: r["newest"] for r in c.execute(
+            "SELECT source_id, max(observed_from) AS newest FROM source.documents GROUP BY source_id").fetchall()}
         for sid, err in blocked.items():
-            want[sid] = ("blocked", err)
+            want[sid] = (block_reason(err), err)
+        now = datetime.now(timezone.utc)
         for sid, e in entries.items():
-            if e.get("mode") == "manual" and e.get("enabled", True) and sid not in have_doc:
+            if e.get("mode") != "manual" or not e.get("enabled", True):
+                continue
+            days = (e.get("manual") or {}).get("refresh_days", STALE_DAYS)
+            if sid not in have_doc:
                 want.setdefault(sid, ("manual_source", "manual source: no file supplied yet"))
+            elif days and newest.get(sid) and now - newest[sid] > timedelta(days=days):
+                want.setdefault(sid, ("stale", f"newest copy from {newest[sid]:%Y-%m-%d}, refresh due after {days} days"))
         for sid, (reason, detail) in want.items():
             if sid not in entries:
                 continue
@@ -81,8 +105,13 @@ def sync() -> int:
                 opened += 1
         # a blocked source that was since fetched/uploaded no longer needs its task
         c.execute("""UPDATE crawl.intake_tasks t SET status='done', updated_at=now()
-                     WHERE status='pending' AND reason='blocked' AND NOT EXISTS (
-                       SELECT 1 FROM crawl.urls u WHERE u.source_id=t.source_id AND u.status='blocked')""")
+                     WHERE status='pending' AND reason = ANY(%s) AND NOT EXISTS (
+                       SELECT 1 FROM crawl.urls u WHERE u.source_id=t.source_id AND u.status='blocked')""",
+                  (list(BLOCKED_REASONS),))
+        # a refresh task is done once a copy newer than the task exists
+        c.execute("""UPDATE crawl.intake_tasks t SET status='done', updated_at=now()
+                     WHERE status='pending' AND reason='stale' AND EXISTS (
+                       SELECT 1 FROM source.documents d WHERE d.source_id=t.source_id AND d.observed_from > t.created_at)""")
     return opened
 
 
@@ -95,7 +124,9 @@ def guide(entry: dict, reason: str) -> dict:
     return {"open_url": m.get("open_url") or entry.get("url"), "steps": steps,
             "why": {"blocked": "The site blocks automated access (bot check), so docai cannot fetch it.",
                     "manual_source": "This source is supplied by hand; no file has been loaded yet.",
-                    "stale": "A newer copy is due."}.get(reason, "")}
+                    "challenge": "The site shows a bot challenge (CAPTCHA / verification), so docai cannot fetch it.",
+                    "script_shell": "The page is drawn by JavaScript and the headless browser could not read it.",
+                    "stale": "A newer copy is due: the last file is older than the refresh period."}.get(reason, "")}
 
 
 def _task_row(c, task_id: int) -> dict:
