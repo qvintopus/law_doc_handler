@@ -7,7 +7,6 @@ Scopes: read (GETs and read-only POSTs like /search) < write (everything else, a
 import hashlib
 import hmac
 import secrets
-import threading
 import time
 from http.cookies import SimpleCookie
 from urllib.parse import unquote
@@ -19,9 +18,6 @@ from .config import settings
 OPEN_PATHS = {"/health"}
 SCOPES = {"read": 1, "write": 2, "admin": 3}
 READ_POSTS = {"/search", "/search/compact", "/documents", "/clauses", "/listings/check"}
-_CACHE_TTL = 60.0
-_cache: dict[str, tuple[float, dict | None]] = {}
-_lock = threading.Lock()
 
 
 def hash_key(key: str) -> str:
@@ -43,28 +39,22 @@ def needed_scope(method: str, path: str) -> str:
 
 
 def _db_key(given: str) -> dict | None:
-    """Named key lookup, cached for a minute (also bumps last_used_at at most once a minute)."""
-    h = hash_key(given)
-    now = time.monotonic()
-    with _lock:
-        hit = _cache.get(h)
-        if hit and now - hit[0] < _CACHE_TTL:
-            return hit[1]
+    """Named key lookup on every request (so revocation is immediate); last_used_at written at most once a minute."""
     try:
         from .db import conn
         with conn() as c:
-            row = c.execute("""UPDATE ops.api_keys SET last_used_at=now() WHERE key_hash=%s AND revoked_at IS NULL
-                               RETURNING name, scope""", (h,)).fetchone()
+            row = c.execute("""SELECT id, name, scope, last_used_at < now() - interval '1 minute'
+                                      OR last_used_at IS NULL AS stale
+                               FROM ops.api_keys WHERE key_hash=%s AND revoked_at IS NULL""", (hash_key(given),)).fetchone()
+            if row and row["stale"]:
+                c.execute("UPDATE ops.api_keys SET last_used_at=now() WHERE id=%s", (row["id"],))
     except Exception:
-        row = None
-    with _lock:
-        _cache[h] = (now, dict(row) if row else None)
-    return dict(row) if row else None
+        return None
+    return {"name": row["name"], "scope": row["scope"]} if row else None
 
 
-def forget_cache() -> None:
-    with _lock:
-        _cache.clear()
+def forget_cache() -> None:      # no cache any more; kept for callers
+    pass
 
 
 def identify(headers: dict, method: str = "GET") -> dict | None:
