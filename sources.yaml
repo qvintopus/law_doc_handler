@@ -2,7 +2,8 @@
 #
 # id:         stable id used everywhere (search scope, citations, crawl state)
 # site:       reader: eurlex | likumilv | riigiteataja | webdoc
-# mode:       fetch (known URLs) | crawl (url + the legal pages it links to; see `discover:`) | manual (upload files)
+# mode:       fetch (known URLs) | crawl (url + the legal pages it links to; see `discover:`) | manual (no url: upload files only)
+#             Every source with a url is fetched automatically; uploads / intake tasks are only the fallback when blocked.
 # fetch:      http (default) | browser (headless Chromium via the crawl4ai service, for JavaScript pages)
 #             | auto (plain HTTP, the browser only when HTTP is refused or gets a script-only page).
 #             robots.txt is always respected; bot challenges (CAPTCHA, Cloudflare, DataDome) are not bypassed:
@@ -347,24 +348,16 @@ sources:
     doc_type: terms
     tags: [role:seller, marketplace:allegro]
 
-  - id: allegro-zalacznik-1
-    site: webdoc
-    fetch: browser
-    title: Allegro Załącznik 1 (towary zabronione)
-    url: https://allegro.pl/regulamin/pl/zalacznik-nr-1-towary-zabronione
-    schedule: weekly
-    language: pl
-    jurisdiction: platform:allegro
-    doc_type: policy
-    tags: [role:seller, marketplace:allegro, topic:banned-goods]
-
-  # eBay's robots.txt forbids automated access without express permission: never fetched; send the page with the
-  # Send to docai button (or upload_document / docai upload).
+  # eBay: robots.txt rules allow /help (its header asks for express permission for automated access; operator's
+  # decision to fetch). Policy pages linked from it under /help/policies are fetched too.
   - id: ebay-vehicle-parts-policy
     site: webdoc
-    mode: manual
+    mode: crawl
+    fetch: auto
     title: eBay motor vehicle parts policy
     url: https://www.ebay.com/help/policies/prohibited-restricted-items/motor-vehicle-parts-accessories-policy?id=4293
+    discover: {within: /help/policies, max_pages: 15}
+    schedule: weekly
     language: en
     jurisdiction: platform:ebay
     doc_type: policy

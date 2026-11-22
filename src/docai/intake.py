@@ -13,7 +13,7 @@ from . import files
 from .crawl import discover, state
 from .crawl.urls import normalize
 from .db import conn
-from .ingest import CONTENT_TYPES, entry_for_url, load_manifest, takes_uploads, upload_bytes
+from .ingest import CONTENT_TYPES, entry_for_url, hand_only, load_manifest, takes_uploads, upload_bytes
 
 log = logging.getLogger(__name__)
 MAX_FILE = 25 * 1024 * 1024
@@ -87,7 +87,7 @@ def sync() -> int:
             want[sid] = (block_reason(err), err)
         now = datetime.now(timezone.utc)
         for sid, e in entries.items():
-            if e.get("mode") != "manual" or not e.get("enabled", True):
+            if not hand_only(e) or not e.get("enabled", True):
                 continue
             days = (e.get("manual") or {}).get("refresh_days", STALE_DAYS)
             if sid not in have_doc:
@@ -103,6 +103,13 @@ def sync() -> int:
                             ON CONFLICT (source_id) WHERE status IN ('pending','in_progress') DO NOTHING
                             RETURNING id""", (sid, reason, detail)).fetchone():
                 opened += 1
+        # sources fetched automatically now (have a url) do not wait for files; a blocked fetch reopens a task
+        auto = [sid for sid, e in entries.items() if not hand_only(e)]
+        c.execute("""UPDATE crawl.intake_tasks SET status='dismissed', updated_at=now()
+                     WHERE status='pending' AND reason IN ('manual_source','stale') AND source_id = ANY(%s)""", (auto,))
+        # sources no longer in the manifest (e.g. a linked page outside the discover scope) need no files
+        c.execute("""UPDATE crawl.intake_tasks SET status='dismissed', updated_at=now()
+                     WHERE status='pending' AND NOT (source_id = ANY(%s))""", (list(entries),))
         # a blocked source that was since fetched/uploaded no longer needs its task
         c.execute("""UPDATE crawl.intake_tasks t SET status='done', updated_at=now()
                      WHERE status='pending' AND reason = ANY(%s) AND NOT EXISTS (
@@ -341,14 +348,14 @@ def _entry_for_file(base: dict, url: str, entries: dict) -> dict:
     root = _root(base, entries)
     if root.get("mode") == "crawl" and discover.covers(root, url):
         return discover.add_child(root, url)
-    if base.get("mode") == "manual" and base.get("url"):          # another page of the same hand-supplied source
-        return discover.add_child({**root, "mode": "manual"}, url)
+    if base.get("mode") == "manual" and base.get("url"):          # another page of the same source (fetched from now on)
+        return discover.add_child(root, url)
     return base
 
 
 def follow_links(entry: dict, data: bytes, url: str, entries: dict) -> int:
     """Legal-looking links in an uploaded page that are not documents/sources yet become linked sources, which
-    show up as new pending intake tasks (sources of a hand-supplied site are also supplied by hand)."""
+    are fetched automatically (a task opens only if that fetch is blocked)."""
     root = _root(entry, entries)
     if root.get("mode") not in ("crawl", "manual"):
         return 0

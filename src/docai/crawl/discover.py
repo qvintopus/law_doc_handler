@@ -88,8 +88,8 @@ def child_entry(parent: dict, url: str, child: str, title: str | None) -> dict:
     e = {k: parent[k] for k in keep if k in parent}
     words = f"{url} {title or ''}".lower()
     e.update({
-        # pages linked from a hand-supplied (manual) source are supplied by hand too
-        "id": child, "url": url, "mode": "manual" if parent.get("mode") == "manual" else "fetch", "parent": parent["id"],
+        # linked pages are always fetched automatically; manual upload is only the fallback when a fetch is blocked
+        "id": child, "url": url, "mode": "fetch", "parent": parent["id"],
         "title": title or child,
         "doc_type": "policy" if re.search(r"polic|privacy|privat|polityk|cookie|załącznik|zalacznik", words)
         else parent.get("doc_type", "terms"),

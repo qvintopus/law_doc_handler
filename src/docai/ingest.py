@@ -65,6 +65,12 @@ def entry_for_url(url: str, source_id: str | None = None, create: bool = True) -
     return None
 
 
+def hand_only(entry: dict) -> bool:
+    """Only a source with nothing to fetch (mode: manual, no url) waits for files; everything else is fetched
+    automatically and falls back to the newest uploaded copy when the site blocks the fetch."""
+    return entry.get("mode") == "manual" and not entry.get("url")
+
+
 def takes_uploads(entry: dict) -> bool:
     """Uploaded/captured files are accepted for manual sources and for web pages (marketplace terms), never for
     laws fetched from their official sites."""
@@ -84,7 +90,7 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
     http = getter = None
     try:
         snaps: dict[str, dict[str, tuple[int | None, bool]]] = {}
-        if entry.get("mode") == "manual":
+        if hand_only(entry):
             snaps = _latest_uploads(entry["id"])       # files come from `docai upload`
             if not snaps:
                 stats["errors"].append("manual source: no uploaded file yet (docai upload ID FILE)")

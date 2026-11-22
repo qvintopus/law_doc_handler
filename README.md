@@ -71,10 +71,14 @@ Chromium), so pages that build their text with JavaScript work. `mode: crawl` al
 source's page (terms, policies, privacy, regulamin/załączniki, noteikumi, taisyklės, …; `discover:` in
 sources.yaml) and keeps each page found as its own source `<id>--<page>`, versioned and diffed like any other.
 
+Intake is automatic: every source with a `url` (and every legal page it links to) is fetched on schedule. Manual
+upload is only the fallback: an Intake task opens when a fetch is **blocked**, and for `mode: manual` sources that have
+no url at all. Once a page is supplied, its task closes; the next scheduled fetch tries again automatically.
+
 docai identifies itself and respects robots.txt; it does not try to get past bot checks (no stealth browser, CAPTCHA
 solving or proxies). Sites that challenge crawlers show up as **blocked** in the Crawl tab, with the reason. As of
-17 Nov 2026: Allegro answers with a DataDome CAPTCHA, Ovoko's rrr.lt with a Cloudflare challenge, and eBay's
-robots.txt forbids automated access (eBay stays `mode: manual`).
+20 Nov 2026: Allegro answers with a DataDome CAPTCHA (fallback task). eBay's /help pages are allowed by robots.txt
+rules and fetched (its robots.txt header asks for express permission for automated access: operator's call).
 
 For those, use **Send to docai** (Crawl tab): drag the button to the bookmarks bar, open the page in your own
 browser and click it. docai opens with the page, matched to its source by address (a page under a crawl source's

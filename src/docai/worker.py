@@ -50,7 +50,8 @@ def due_sources(now: datetime | None = None) -> list[str]:
                       (SELECT count(*) FROM crawl.urls u WHERE u.source_id=s.id) AS urls,
                       (SELECT count(*) FROM crawl.urls u WHERE u.source_id=s.id AND u.next_fetch_at <= now()
                          AND u.status NOT IN ('gone','blocked','failed')) AS due
-               FROM crawl.sources s WHERE s.enabled AND s.mode <> 'manual' AND s.schedule IS NOT NULL""").fetchall()
+               FROM crawl.sources s WHERE s.enabled AND s.schedule IS NOT NULL
+                 AND (s.mode <> 'manual' OR s.config->>'url' IS NOT NULL)""").fetchall()
     out = []
     for r in rows:
         if _is_cron(r["schedule"]):

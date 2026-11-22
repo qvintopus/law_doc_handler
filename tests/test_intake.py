@@ -5,7 +5,7 @@ from docai import intake
 from docai.db import conn
 
 SRC = "zz-test-intake"
-ENTRY = {"id": SRC, "site": "webdoc", "mode": "manual", "title": "Intake test", "language": "en",
+ENTRY = {"id": SRC, "site": "webdoc", "mode": "fetch", "title": "Intake test", "language": "en",
          "jurisdiction": "test", "doc_type": "terms", "url": "https://example.test/terms"}
 HTML = b"<html><body><main><h1>T</h1><h2>\xc2\xa7 1 Fees</h2><p>1. The fee is 5%.</p></main></body></html>"
 
@@ -28,6 +28,9 @@ def src(monkeypatch):
     monkeypatch.setattr("docai.ingest.load_manifest", lambda *a, **k: [ENTRY])
     from docai.crawl import state
     state.upsert_source(ENTRY)
+    u = state.ensure_url(SRC, ENTRY["url"], "html", "en")       # the automatic fetch was blocked → fallback task
+    with conn() as c:
+        c.execute("UPDATE crawl.urls SET status='blocked', last_error='DataDome captcha' WHERE id=%s", (u["id"],))
     yield
     with conn() as c:
         c.execute("DELETE FROM crawl.sources WHERE id=%s", (SRC,))
@@ -44,7 +47,7 @@ def test_intake_flow(src):
     r = intake.complete(task["id"], do_embed=False)
     assert r["status"] == "done" and r["failed"] == 0
     # next session: URL comes from the earlier accepted file
-    assert intake.sync() == 0                             # has a document now
+    assert intake.sync() == 0                             # page supplied: URL no longer blocked
 
 
 def test_mhtml_main_page_and_address():
@@ -96,7 +99,7 @@ def test_stale_task():
     except Exception:
         pytest.skip("no database")
     sid = "test-stale"
-    e = {"id": sid, "site": "webdoc", "mode": "manual", "title": "T", "url": "https://example.test/s", "language": "en",
+    e = {"id": sid, "site": "webdoc", "mode": "manual", "title": "T", "language": "en",     # no url: hand-only
          "jurisdiction": "platform:test", "doc_type": "terms", "manual": {"refresh_days": 30}}
     orig_i, orig_m = intake.load_manifest, ingest.load_manifest
     intake.load_manifest = ingest.load_manifest = lambda *a, **k: [e] if False else {sid: e}
@@ -105,7 +108,7 @@ def test_stale_task():
         with conn() as c:
             c.execute("DELETE FROM crawl.sources WHERE id=%s", (sid,))
         ingest.upload_bytes(e, b"<h1>T</h1><p>1. Some terms text that is long enough to parse.</p>", "t.html",
-                            original_url=e["url"], do_embed=False)
+                            original_url="https://example.test/s", do_embed=False)
         with conn() as c:
             c.execute("UPDATE source.documents SET observed_from = now() - interval '60 days' WHERE source_id=%s", (sid,))
         intake.sync()
@@ -118,3 +121,16 @@ def test_stale_task():
         importlib.reload(intake)
         with conn() as c:
             c.execute("DELETE FROM crawl.sources WHERE id=%s", (sid,))
+
+
+def test_url_sources_are_automatic(monkeypatch):
+    """A manual source with a url is fetched; it gets no 'manual_source' task (only a blocked fetch opens one)."""
+    from docai.ingest import hand_only
+    from docai.crawl import discover
+    assert hand_only({"mode": "manual"}) and not hand_only({"mode": "manual", "url": "https://x.test/t"})
+    assert discover.child_entry({"id": "p", "site": "webdoc", "mode": "manual"}, "https://x.test/a", "p--a", None)["mode"] == "fetch"
+    e = {"id": "zz-test-auto", "site": "webdoc", "mode": "manual", "title": "T", "url": "https://x.test/t", "language": "en"}
+    monkeypatch.setattr(intake, "_entries", lambda: {e["id"]: e})
+    intake.sync()
+    with conn() as c:
+        assert not c.execute("SELECT 1 FROM crawl.intake_tasks WHERE source_id=%s AND status='pending'", (e["id"],)).fetchone()

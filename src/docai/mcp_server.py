@@ -307,8 +307,8 @@ MAX_UPLOAD = 10 * 1024 * 1024
 @_tool
 def upload_document(source_id: str, content: str, filename: str, original_url: str | None = None,
                     encoding: Literal["text", "base64"] = "text", language: str | None = None) -> str:
-    """Load a document for a marketplace/web source whose site blocks automated access (e.g. allegro-regulamin,
-    ebay-vehicle-parts-policy; crawl_status shows them as manual or blocked) or any manual source.
+    """Load a document for a marketplace/web source whose site blocks automated access (e.g. allegro-regulamin;
+    crawl_status shows them as blocked) or a manual source without a url.
     content: the page's HTML or text (encoding="text"), or a PDF as base64 (encoding="base64").
     filename sets the type: .html, .txt/.md or .pdf. original_url: where it was copied from, used for citations.
     Same content again changes nothing; new content becomes a new version and shows up in list_changes."""
