@@ -121,3 +121,15 @@ def test_lookup_is_a_few_rare_words():
     assert not is_lookup([0], 25)              # unknown word: nothing to look up
     assert not is_lookup([1, 1, 1, 1], 25)     # long queries are questions
     assert not is_lookup([3], 0)               # switched off
+
+
+def test_cite_rewrite():
+    from docai.search import cite_rewrite
+    a = {"dsa": "eu-dsa", "gdpr": "eu-gdpr", "ptal": "lv-ptal", "ai act": "eu-ai-act", "eu-crd": "eu-crd"}
+    assert cite_rewrite("Art. 30 DSA", a) == ('source:eu-dsa in:"Art. 30"', "eu-dsa Art. 30")
+    assert cite_rewrite("PTAL 12. pants", a)[0] == 'source:lv-ptal in:"Art. 12"'
+    assert cite_rewrite("article 5 of the AI Act", a)[0] == 'source:eu-ai-act in:"Art. 5"'
+    assert cite_rewrite("GDPR Article 17 right to erasure", a)[0] == 'source:eu-gdpr in:"Art. 17" right to erasure'
+    assert cite_rewrite("what does article 6 say", a) == ("what does article 6 say", None)      # no law named
+    assert cite_rewrite("Art. 5 and Art. 6 GDPR", a)[1] is None                                 # two articles
+    assert cite_rewrite("source:eu-dsa Art. 30 GDPR", a)[1] is None                             # own operators win

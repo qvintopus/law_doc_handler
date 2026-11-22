@@ -113,12 +113,11 @@ def nightly_eval(timestamp: int) -> dict:
     """Retrieval quality check; notice when recall@10 drops versus the previous run."""
     from . import evaluate
     r = evaluate.run("hybrid")
-    prev = evaluate.previous("hybrid")
-    if prev and r["recall@10"] is not None and prev["recall_10"] is not None and r["recall@10"] < prev["recall_10"] - 0.02:
-        notify.send("eval", "Search quality dropped",
-                    f"recall@10 {prev['recall_10']:.2f} → {r['recall@10']:.2f}; misses: "
+    fails = evaluate.gate(r, {}, 0.02, evaluate.previous("hybrid", before=r.get("run_id")))
+    if fails:
+        notify.send("eval", "Search quality dropped", "; ".join(fails) + "; misses: "
                     + "; ".join(m["q"] for m in r["misses"][:10]))
-    return {k: v for k, v in r.items() if k != "misses"}
+    return {k: v for k, v in r.items() if k not in ("misses", "rows", "by")}
 
 
 def apply_schema() -> bool:

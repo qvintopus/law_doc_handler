@@ -90,7 +90,11 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
     http = getter = None
     try:
         snaps: dict[str, dict[str, tuple[int | None, bool]]] = {}
-        if hand_only(entry):
+        if rebuild:
+            snaps = _current_snapshots(entry["id"])    # re-parse exactly what the current version was built from
+            if not snaps:
+                stats["errors"].append("rebuild: no current version to re-parse")
+        elif hand_only(entry):
             snaps = _latest_uploads(entry["id"])       # files come from `docai upload`
             if not snaps:
                 stats["errors"].append("manual source: no uploaded file yet (docai upload ID FILE)")
@@ -221,6 +225,16 @@ def _drop_rebuilt(source_id: str | None = None) -> None:
                      AND (%s::text IS NULL OR source_id=%s)""", (source_id, source_id))
 
 
+def _current_snapshots(source_id: str) -> dict:
+    """{lang: {html: (snap, False), pdf: …}} of the current documents: a rebuild never fetches, so a failed lookup
+    (e.g. of the latest consolidated text) cannot swap in another text."""
+    with conn() as c:
+        rows = c.execute("""SELECT language, html_snapshot_id, pdf_snapshot_id FROM source.documents
+                            WHERE source_id=%s AND valid_to IS NULL""", (source_id,)).fetchall()
+    return {r["language"]: {k: (v, False) for k, v in (("html", r["html_snapshot_id"]), ("pdf", r["pdf_snapshot_id"]))
+                            if v} for r in rows if r["html_snapshot_id"]}
+
+
 def _latest_uploads(source_id: str) -> dict:
     with conn() as c:
         rows = c.execute("""SELECT language, role, last_snapshot_id FROM crawl.urls
@@ -255,6 +269,10 @@ def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None =
     state.upsert_source(entry)
     run_id = state.start_run(entry["id"], "manual")
     stats = _new_stats()
+    from .intake import from_mhtml, is_mhtml
+    if Path(filename).suffix.lower() in (".mhtml", ".mht") or is_mhtml(data):
+        data, saved_from = from_mhtml(data)
+        filename, original_url = Path(filename).stem + ".html", original_url or saved_from
     try:
         ct = CONTENT_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
         url = original_url or entry.get("url") or f"upload://{entry['id']}/{lang}"
@@ -340,7 +358,8 @@ def _parse_and_store(entry, reader, lang, html_snap, pdf_snap, current, stats, r
         eff_from = _as_date(parsed.meta.get("effective_from"))
         if current and rebuild:
             # same version, better parse: hide the old row now, delete it after embeddings were reused
-            c.execute("""UPDATE source.documents SET valid_to=COALESCE(valid_from, DATE '1900-01-01'),
+            # rev moves aside (-rev) so the new row can take it (documents_rev_uq) until _drop_rebuilt
+            c.execute("""UPDATE source.documents SET valid_to=COALESCE(valid_from, DATE '1900-01-01'), rev=-rev,
                          meta = meta || '{"replaced_by_rebuild": true}' WHERE id=%s""", (current["id"],))
             rev, kind = current["rev"], "reparse"
             official, eff_from = current["official_version"], current["effective_from"]

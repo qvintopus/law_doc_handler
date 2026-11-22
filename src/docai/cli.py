@@ -237,26 +237,66 @@ def eval_cmd(mode: list[str] = typer.Option(["keyword", "semantic", "hybrid"], "
              api_key: Optional[str] = typer.Option(None, "--api-key", envvar="DOCAI_API_KEY"),
              strictness: float = typer.Option(0.0, "--strictness", min=0, max=1),
              sets: list[str] = typer.Option(None, "--set", help="sweep tuning knobs: center=0,0.2,0.4  rare_df=0,25 "
-                                                                 "full_match=0,0.9 keyword_weight=0.1 (every combination is run)")):
-    """Golden-set retrieval quality (recall@5/@10, MRR) per search mode."""
+                                                                 "full_match=0,0.9 keyword_weight=0.1 (every combination is run)"),
+             only: list[str] = typer.Option(None, "--only", help="class=definition | lang=lv | source=eu-gdpr"),
+             breakdown: bool = typer.Option(True, help="per class / language tables (and per source with --by-source)"),
+             by_source: bool = typer.Option(False, "--by-source"),
+             fail_below: list[str] = typer.Option(None, "--fail-below", help="gate: recall@10=0.8 mrr=0.6 … (exit 1)"),
+             max_drop: Optional[float] = typer.Option(None, "--max-drop", help="gate: max fall vs the previous saved run"),
+             as_json: bool = typer.Option(False, "--json")):
+    """Golden-set retrieval quality (recall@1/@5/@10, MRR, nDCG@10, latency, negatives) per search mode."""
     import itertools
-    from .evaluate import run
+    import json as _json
+    from .evaluate import METRICS, gate, previous, run
     knobs = {}
     for x in sets or []:
         k, _, v = x.partition("=")
         if k not in ("center", "rare_df", "keyword_weight", "full_match") or not v:
             raise typer.BadParameter(f"--set {x}: use center=…, rare_df=…, full_match=… or keyword_weight=…")
         knobs[k] = [int(y) if k == "rare_df" else float(y) for y in v.split(",")]
+    flt = dict(x.partition("=")[::2] for x in only or [])
+    floors = {}
+    for x in fail_below or []:
+        k, _, v = x.partition("=")
+        if k not in METRICS or not v:
+            raise typer.BadParameter(f"--fail-below {x}: metric one of {', '.join(METRICS)}")
+        floors[k] = float(v)
     combos = [dict(zip(knobs, vals)) for vals in itertools.product(*knobs.values())] or [{}]
+    fails, outs = [], []
     for m in mode:
         for tune in combos:
-            r = run(m, url=url, api_key=api_key, strictness=strictness, tune=tune)
+            r = run(m, url=url, api_key=api_key, strictness=strictness, tune=tune, only=flt)
+            outs.append(r)
+            if as_json:
+                continue
             label = " ".join(f"{k}={v}" for k, v in tune.items())
-            typer.secho(f"{m:9s} {label} questions={r['questions']} recall@5={r['recall@5']} "
-                        f"recall@10={r['recall@10']} mrr={r['mrr']}", bold=True)
+            typer.secho(f"{m:9s} {label} questions={r['questions']} " + " ".join(f"{k}={r.get(k)}" for k in METRICS)
+                        + f" p50={r['p50_ms']}ms p95={r['p95_ms']}ms" + (f" run=#{r['run_id']}" if r.get("run_id") else ""),
+                        bold=True)
+            ng = r["negatives"]
+            if ng["questions"]:
+                sug = ng["suggested"]
+                typer.echo(f"   negatives: {ng['flagged']}/{ng['questions']} flagged weak at {ng['threshold']}; "
+                           f"answerable flagged {ng['answerable_flagged']}"
+                           + (f"; best cut {sug['threshold']} (kept {sug['answerable_kept']}, "
+                              f"flagged {sug['negatives_flagged']})" if sug else ""))
+            if breakdown and not tune:
+                for f in ("class", "lang") + (("source",) if by_source else ()):
+                    for key, s in r["by"][f].items():
+                        typer.echo(f"   {f}={key:28s} n={s['questions']:<3} r@5={s['recall@5']:<5} "
+                                   f"r@10={s['recall@10']:<5} mrr={s['mrr']:<5} ndcg={s['ndcg@10']}")
             if show_misses:
                 for x in r["misses"]:
-                    typer.echo(f"   miss: {x['q']}  expected {x['expect']}  got {x['top']}")
+                    typer.echo(f"   miss: {x['q']}  expected {x['expect']}  got {x['top'][:3]}")
+            if floors or max_drop is not None:
+                prev = previous(m, before=r.get("run_id")) if r.get("run_id") else None
+                fails += [f"{m}: {f}" for f in gate(r, floors, max_drop, prev)]
+    if as_json:
+        typer.echo(_json.dumps([{k: v for k, v in o.items() if k != "rows"} for o in outs], default=str, indent=1))
+    for f in fails:
+        typer.secho(f"FAIL {f}", fg="red", err=True)
+    if fails:
+        raise typer.Exit(1)
 
 
 @app.command()

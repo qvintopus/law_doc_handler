@@ -1,12 +1,19 @@
 # Golden questions: each lists the clause(s) that answer it. A hit = a result with that path, or a sub-/parent
-# clause of it (e.g. 'Art. 5(1)(a)' counts for 'Art. 5(1)'). `docai eval` reports recall@5/@10 and MRR.
-# Questions are mixed EN / LV / RU on purpose: answers must be found across languages.
+# clause of it (e.g. 'Art. 5(1)(a)' counts for 'Art. 5(1)'). `docai eval` reports recall@1/@5/@10, MRR, nDCG@10,
+# latency, and breakdowns by class / language / source.
+#
+# Fields: q, expect (source:path, any of them is a hit; nDCG counts each), class, lang (detected when left out),
+# scope (a search Scope, e.g. {source_ids: [eu-gdpr]}), none: true = nothing in the corpus answers it (negative).
+# Classes: concept (plain question), definition (what is X), citation (asks for an article by number),
+#          exact (rare term or phrase: keyword matching must carry it), cross (answer exists in EU and national law;
+#          either counts), negative.
+# Questions are mixed EN / LV / RU (+ LT / PL) on purpose: answers must be found across languages.
 questions:
   # ── AI Act ──
   - {q: "Which AI practices are prohibited?", expect: [eu-ai-act:Art. 5(1)]}
   - {q: "subliminal manipulation techniques that distort behaviour", expect: [eu-ai-act:Art. 5(1)]}
-  - {q: "What is a deployer of an AI system?", expect: [eu-ai-act:Art. 3(4)]}
-  - {q: "definition of provider under the AI Act", expect: [eu-ai-act:Art. 3(3)]}
+  - {q: "What is a deployer of an AI system?", expect: [eu-ai-act:Art. 3(4)], class: definition}
+  - {q: "definition of provider under the AI Act", expect: [eu-ai-act:Art. 3(3)], class: definition}
   - {q: "staff must have sufficient AI literacy", expect: [eu-ai-act:Art. 4]}
   - {q: "users must be told they are talking to a chatbot", expect: [eu-ai-act:Art. 50(1)]}
   - {q: "marking AI-generated images and synthetic content as artificially generated", expect: [eu-ai-act:Art. 50(2)]}
@@ -14,10 +21,12 @@ questions:
   - {q: "obligations of deployers of high-risk AI systems to follow instructions for use", expect: [eu-ai-act:Art. 26(1)]}
   - {q: "fines for using prohibited AI practices", expect: [eu-ai-act:Art. 99(3)]}
   - {q: "when does the AI Act apply, dates of application", expect: [eu-ai-act:Art. 113]}
-  - {q: "definition of AI system machine-based", expect: [eu-ai-act:Art. 3(1)]}
+  - {q: "definition of AI system machine-based", expect: [eu-ai-act:Art. 3(1)], class: definition}
   - {q: "Kādas mākslīgā intelekta prakses ir aizliegtas?", expect: [eu-ai-act:Art. 5(1)]}
-  - {q: "Кто считается внедряющим лицом (deployer) системы ИИ?", expect: [eu-ai-act:Art. 3(4)]}
+  - {q: "Кто считается внедряющим лицом (deployer) системы ИИ?", expect: [eu-ai-act:Art. 3(4)], class: definition}
   - {q: "Нужно ли сообщать пользователю, что он общается с ИИ?", expect: [eu-ai-act:Art. 50(1)]}
+  - {q: "AI systems used for recruitment and evaluating job candidates are high-risk", expect: [eu-ai-act:Annex III 4]}
+  - {q: "AI Act Article 50", expect: [eu-ai-act:Art. 50], class: citation}
   # ── DSA ──
   - {q: "hosting provider liability exemption for illegal content", expect: [eu-dsa:Art. 6(1)]}
   - {q: "no general obligation to monitor content", expect: [eu-dsa:Art. 8]}
@@ -36,17 +45,184 @@ questions:
   - {q: "marketplace must collect trader name, address and registration number before listing", expect: [eu-dsa:Art. 30(1)]}
   - {q: "interface must let traders give product safety information (compliance by design)", expect: [eu-dsa:Art. 31(1)]}
   - {q: "inform consumers who bought an illegal product", expect: [eu-dsa:Art. 32(1)]}
-  - {q: "what is an online platform", expect: [eu-dsa:Art. 3(i)]}
+  - {q: "what is an online platform", expect: [eu-dsa:Art. 3(i)], class: definition}
   - {q: "small and micro enterprises exempt from online platform obligations", expect: [eu-dsa:Art. 19(1)]}
   - {q: "Tirgotāju izsekojamība tiešsaistes tirdzniecības vietās", expect: [eu-dsa:Art. 30(1)]}
   - {q: "Как сообщить о незаконном объявлении на платформе?", expect: [eu-dsa:Art. 16(1)]}
+  - {q: "Art. 30 DSA", expect: [eu-dsa:Art. 30], class: citation}
+  - {q: "DSA 16. pants", expect: [eu-dsa:Art. 16], class: citation}
+  # ── GDPR ──
+  - {q: "lawful bases for processing personal data", expect: [eu-gdpr:Art. 6(1)]}
+  - {q: "conditions for valid consent to data processing", expect: [eu-gdpr:Art. 7]}
+  - {q: "right to be forgotten, erasure of personal data", expect: [eu-gdpr:Art. 17(1)]}
+  - {q: "notify the supervisory authority of a personal data breach within 72 hours", expect: [eu-gdpr:Art. 33(1)]}
+  - {q: "when must a data protection officer be designated", expect: [eu-gdpr:Art. 37(1)]}
+  - {q: "what counts as personal data", expect: [eu-gdpr:Art. 4(1)], class: definition}
+  - {q: "fines up to 4% of worldwide annual turnover", expect: [eu-gdpr:Art. 83(5)]}
+  - {q: "transfer of personal data to a third country on the basis of an adequacy decision", expect: [eu-gdpr:Art. 45(1)]}
+  - {q: "Datu subjekta tiesības piekļūt saviem personas datiem", expect: [eu-gdpr:Art. 15(1)]}
+  - {q: "право на переносимость данных", expect: [eu-gdpr:Art. 20(1)]}
+  - {q: "GDPR Article 17", expect: [eu-gdpr:Art. 17], class: citation}
+  # ── Consumer Rights Directive / PTAL (cross) ──
+  - {q: "information the trader must give before a distance contract", expect: [eu-crd:Art. 6(1)]}
+  - {q: "14-day withdrawal period for online purchases", expect: [eu-crd:Art. 9(1), lv-ptal:Art. 12(1)], class: cross}
+  - {q: "refund within 14 days after the consumer withdraws", expect: [eu-crd:Art. 13(1), lv-ptal:Art. 12(6)], class: cross}
+  - {q: "goods made to the consumer's specifications cannot be returned", expect: [eu-crd:Art. 16]}
+  - {q: "pre-ticked boxes for extra payments are not allowed", expect: [eu-crd:Art. 22]}
+  - {q: "who is a consumer", expect: [eu-crd:Art. 2(1), lv-ptal:Art. 1 pt 3], class: definition}
+  - {q: "atteikuma tiesības distances līgumā 14 dienas", expect: [lv-ptal:Art. 12(1), eu-crd:Art. 9(1)], class: cross}
+  - {q: "kas ir patērētājs", expect: [lv-ptal:Art. 1 pt 3], class: definition}
   # ── Latvian law ──
   - {q: "Vai drīkst pārdot drošības spilvenus privātpersonām?", expect: [lv-pyrotechnics:Art. 12(9)]}
   - {q: "can airbags and seat-belt pretensioners be sold to consumers", expect: [lv-pyrotechnics:Art. 12(9)]}
   - {q: "airbags sold to consumers", expect: [lv-pyrotechnics:Art. 12(9)]}
-  - {q: "kas ir patērētājs", expect: [lv-ptal:Art. 1 pt 3]}
-  - {q: "apstrādes uzņēmums nolietotu transportlīdzekļu definīcija", expect: [lv-elv-law:Art. 1 pt 2]}
+  - {q: "pirotehnisko izstrādājumu kategorijas", expect: [lv-pyrotechnics:Art. 4, eu-pyrotechnics-directive:Art. 6], class: cross}
+  - {q: "speciālā atļauja (licence) pirotehnisko izstrādājumu tirdzniecībai", expect: [lv-pyrotechnics:Art. 6]}
+  - {q: "apstrādes uzņēmums nolietotu transportlīdzekļu definīcija", expect: [lv-elv-law:Art. 1 pt 2], class: definition}
+  - {q: "transportlīdzekļa īpašnieka pienākums nodot nolietotu auto apstrādes uzņēmumam", expect: [lv-elv-law:Art. 6]}
+  - {q: "apstrādes uzņēmuma pienākumi demontāžā: šķidrumu un akumulatoru noņemšana", expect: [lv-mk-dismantlers:Pt 7, lv-mk-dismantlers:Pt 9]}
+  - {q: "nolietotu transportlīdzekļu apstrādes uzņēmuma gada pārskats", expect: [lv-mk-dismantlers:Pt 25]}
+  - {q: "preces neatbilstība līguma noteikumiem, patērētāja prasījumi", expect: [lv-ptal:Art. 14, lv-ptal:Art. 28]}
+  - {q: "komercgarantija", expect: [lv-ptal:Art. 16], class: exact}
+  - {q: "PTAL 12. pants", expect: [lv-ptal:Art. 12], class: citation}
   # ── exact terms (keyword search should help here) ──
-  - {q: "autokapsēta", expect: [lv-elv-law:Art. 1 pt 1]}
-  - {q: "P1 kategorijas pirotehniskie izstrādājumi drošības jostu nospriegošanas sistēmas", expect: [lv-pyrotechnics:Art. 12(9)]}
-  - {q: "Patērētāju tiesību aizsardzības centrs funkcijas", expect: [lv-ptal:Art. 25(4)]}
+  - {q: "autokapsēta", expect: [lv-elv-law:Art. 1 pt 1], class: exact}
+  - {q: "P1 kategorijas pirotehniskie izstrādājumi drošības jostu nospriegošanas sistēmas", expect: [lv-pyrotechnics:Art. 12(9)], class: exact}
+  - {q: "Patērētāju tiesību aizsardzības centrs funkcijas", expect: [lv-ptal:Art. 25(4)], class: exact}
+  # ── Sale of Goods Directive ──
+  - {q: "seller liable for lack of conformity that appears within two years of delivery", expect: [eu-sale-of-goods:Art. 10(1)]}
+  - {q: "defect appearing within one year presumed to have existed at delivery", expect: [eu-sale-of-goods:Art. 11(1)]}
+  - {q: "consumer can choose repair or replacement", expect: [eu-sale-of-goods:Art. 13]}
+  - {q: "objective requirements for conformity of goods", expect: [eu-sale-of-goods:Art. 7]}
+  - {q: "commercial guarantee statement", expect: [eu-sale-of-goods:Art. 17]}
+  # ── GPSR ──
+  - {q: "only safe products may be placed on the market", expect: [eu-gpsr:Art. 5]}
+  - {q: "online marketplace obligations for product safety", expect: [eu-gpsr:Art. 22]}
+  - {q: "online offer must show manufacturer, product identifier and warnings", expect: [eu-gpsr:Art. 19]}
+  - {q: "economic operator established in the Union responsible for products sold online", expect: [eu-gpsr:Art. 16]}
+  - {q: "product recall notice to consumers", expect: [eu-gpsr:Art. 36]}
+  - {q: "Safety Gate rapid alert system", expect: [eu-gpsr:Art. 25, eu-gpsr:Art. 26], class: exact}
+  # ── P2B ──
+  - {q: "platform terms for business users must be plain and intelligible", expect: [eu-p2b:Art. 3(1)]}
+  - {q: "statement of reasons for suspending a business user", expect: [eu-p2b:Art. 4(1)]}
+  - {q: "main ranking parameters must be disclosed to business users", expect: [eu-p2b:Art. 5(1)]}
+  - {q: "internal complaint-handling for business users", expect: [eu-p2b:Art. 11(1)]}
+  - {q: "mediators for disputes between platforms and business users", expect: [eu-p2b:Art. 12]}
+  # ── UCPD ──
+  - {q: "misleading commercial practices false information", expect: [eu-ucpd:Art. 6(1)]}
+  - {q: "misleading omission of material information", expect: [eu-ucpd:Art. 7(1)]}
+  - {q: "aggressive commercial practices harassment coercion", expect: [eu-ucpd:Art. 8]}
+  - {q: "fake consumer reviews", expect: [eu-ucpd:Annex I 23b, eu-ucpd:Annex I 23c]}
+  - {q: "contrary to the requirements of professional diligence", expect: [eu-ucpd:Art. 5(2)], class: exact}
+  - {q: "describing a product as free when the consumer has to pay", expect: [eu-ucpd:Annex I 20]}
+  # ── E-Commerce Directive ──
+  - {q: "mere conduit liability of internet access providers", expect: [eu-ecommerce:Art. 12(1)]}
+  - {q: "information society service provider must give its name, address and email", expect: [eu-ecommerce:Art. 5(1)]}
+  - {q: "country of origin principle for information society services", expect: [eu-ecommerce:Art. 3]}
+  - {q: "hosting liability actual knowledge of illegal activity", expect: [eu-ecommerce:Art. 14(1), eu-dsa:Art. 6(1)]}
+  # ── ePrivacy ──
+  - {q: "cookie consent storing information on the user's device", expect: [eu-eprivacy:Art. 5(3)]}
+  - {q: "email marketing without consent to existing customers", expect: [eu-eprivacy:Art. 13(2), eu-eprivacy:Art. 13(1)]}
+  - {q: "traffic data must be erased or anonymised", expect: [eu-eprivacy:Art. 6(1)]}
+  - {q: "location data processing requires consent", expect: [eu-eprivacy:Art. 9(1)]}
+  # ── Geo-blocking ──
+  - {q: "blocking access to a website based on the customer's nationality or residence", expect: [eu-geo-blocking:Art. 3(1)]}
+  - {q: "refusing a payment card issued in another Member State", expect: [eu-geo-blocking:Art. 5(1)]}
+  - {q: "different general conditions of access to goods for customers from another country", expect: [eu-geo-blocking:Art. 4(1)]}
+  # ── ADR ──
+  - {q: "traders must inform consumers about the ADR entity on their website", expect: [eu-adr:Art. 13(1)]}
+  - {q: "ADR outcome within 90 days", expect: [eu-adr:Art. 8(e)]}
+  - {q: "ADR procedure free of charge or for a nominal fee", expect: [eu-adr:Art. 8(c)]}
+  - {q: "ADR does not make limitation periods expire", expect: [eu-adr:Art. 12(1)]}
+  # ── Brussels Ia / Rome I ──
+  - {q: "persons domiciled in a Member State shall be sued in the courts of that State", expect: [eu-brussels-ia:Art. 4(1)]}
+  - {q: "court jurisdiction for contracts: place of delivery of the goods", expect: [eu-brussels-ia:Art. 7(1)]}
+  - {q: "consumer may sue the trader in the courts where the consumer is domiciled", expect: [eu-brussels-ia:Art. 18(1)]}
+  - {q: "choice of court agreement", expect: [eu-brussels-ia:Art. 25(1)]}
+  - {q: "law applicable to consumer contracts: consumer's habitual residence", expect: [eu-rome-i:Art. 6(1)]}
+  - {q: "parties are free to choose the law governing the contract", expect: [eu-rome-i:Art. 3(1)]}
+  - {q: "applicable law for sale of goods without a choice: seller's habitual residence", expect: [eu-rome-i:Art. 4(1)]}
+  - {q: "overriding mandatory provisions", expect: [eu-rome-i:Art. 9(1)], class: exact}
+  # ── Payments / tax ──
+  - {q: "commercial agent exclusion from payment services rules for marketplaces", expect: [eu-psd2:Art. 3(b)]}
+  - {q: "authorisation as a payment institution", expect: [eu-psd2:Art. 11(1)]}
+  - {q: "definition of payment service and payment transaction", expect: [eu-psd2:Art. 4], class: definition}
+  - {q: "electronic interface facilitating distance sales is deemed to have supplied the goods (VAT)", expect: [eu-vat:Art. 14a(1), eu-vat:Art. 14a(2)]}
+  - {q: "VAT margin scheme for second-hand goods", expect: [eu-vat:Art. 313(1), eu-vat:Art. 311(1)]}
+  - {q: "taxable amount under the margin scheme is the profit margin", expect: [eu-vat:Art. 315]}
+  - {q: "mandatory automatic exchange of tax information between Member States", expect: [eu-dac:Art. 8(1)]}
+  - {q: "spontaneous exchange of tax information", expect: [eu-dac:Art. 9(1)]}
+  # ── IP: trade mark / design ──
+  - {q: "trade mark owner can prohibit use of an identical sign for identical goods", expect: [eu-trade-mark:Art. 9(2)]}
+  - {q: "exhaustion of trade mark rights after goods put on the market in the EEA", expect: [eu-trade-mark:Art. 15(1)]}
+  - {q: "using a trade mark to indicate the intended purpose of spare parts", expect: [eu-trade-mark:Art. 14(1)]}
+  - {q: "absolute grounds for refusal of a trade mark descriptive", expect: [eu-trade-mark:Art. 7(1)]}
+  - {q: "repair clause: no design protection for spare parts used to restore the original appearance", expect: [eu-design-directive:Art. 19(1)]}
+  - {q: "design must be new and have individual character", expect: [eu-design-directive:Art. 3, eu-design-directive:Art. 4, eu-design-directive:Art. 5]}
+  - {q: "term of design protection five years renewable", expect: [eu-design-directive:Art. 10]}
+  # ── Product liability ──
+  - {q: "right to compensation for damage caused by a defective product", expect: [eu-pld:Art. 5]}
+  - {q: "when is a product defective", expect: [eu-pld:Art. 7]}
+  - {q: "who is liable for a defective product: manufacturer, importer, fulfilment service provider", expect: [eu-pld:Art. 8(1)]}
+  - {q: "three-year limitation period for product liability claims", expect: [eu-pld:Art. 16(1)]}
+  - {q: "development risk defence exemption from liability", expect: [eu-pld:Art. 11]}
+  # ── Accessibility / NIS2 ──
+  - {q: "accessibility requirements for e-commerce services", expect: [eu-accessibility-act:Art. 4, eu-accessibility-act:Annex I g]}
+  - {q: "microenterprises providing services are exempt from accessibility requirements", expect: [eu-accessibility-act:Art. 4(5)]}
+  - {q: "obligations of service providers under the accessibility act", expect: [eu-accessibility-act:Art. 13]}
+  - {q: "cybersecurity risk-management measures for essential entities", expect: [eu-nis2:Art. 21]}
+  - {q: "early warning of a significant incident within 24 hours", expect: [eu-nis2:Art. 23(4)]}
+  - {q: "management bodies must approve cybersecurity measures and follow training", expect: [eu-nis2:Art. 20]}
+  # ── Batteries ──
+  - {q: "portable batteries in appliances must be removable and replaceable by the end-user", expect: [eu-batteries:Art. 11(1)]}
+  - {q: "battery passport", expect: [eu-batteries:Art. 77], class: exact}
+  - {q: "extended producer responsibility for batteries", expect: [eu-batteries:Art. 56]}
+  - {q: "labelling of batteries with the separate collection symbol", expect: [eu-batteries:Art. 13]}
+  - {q: "battery due diligence policies for raw materials", expect: [eu-batteries:Art. 48]}
+  # ── End-of-life vehicles ──
+  - {q: "certificate of destruction for an end-of-life vehicle", expect: [eu-elv-regulation:Art. 25(1), eu-elv-directive:Art. 5(3)]}
+  - {q: "depollution of end-of-life vehicles before dismantling", expect: [eu-elv-regulation:Art. 28]}
+  - {q: "selling used spare parts removed from end-of-life vehicles", expect: [eu-elv-regulation:Art. 31]}
+  - {q: "export of used vehicles that are not roadworthy", expect: [eu-elv-regulation:Art. 39]}
+  - {q: "vehicles must not contain lead, mercury, cadmium or hexavalent chromium", expect: [eu-elv-directive:Art. 4(2)]}
+  - {q: "reuse and recovery target 95% by weight per vehicle", expect: [eu-elv-directive:Art. 7(2), eu-elv-regulation:Art. 33]}
+  - {q: "Digital Circularity Vehicle Passport", expect: [eu-elv-regulation:Art. 13], class: exact}
+  # ── Waste / transport / type-approval / pyrotechnics directive ──
+  - {q: "waste hierarchy prevention, reuse, recycling, recovery, disposal", expect: [eu-waste-framework:Art. 4(1)]}
+  - {q: "when does waste cease to be waste", expect: [eu-waste-framework:Art. 6(1)]}
+  - {q: "conditions for a substance to be a by-product and not waste", expect: [eu-waste-framework:Art. 5(1)]}
+  - {q: "road transport of dangerous goods must comply with ADR annex", expect: [eu-dangerous-goods-transport:Art. 3]}
+  - {q: "parts or equipment that can pose a serious risk to systems essential for vehicle safety", expect: [eu-type-approval:Art. 55, eu-type-approval:Art. 56(1)]}
+  - {q: "age limits for selling fireworks to consumers", expect: [eu-pyrotechnics-directive:Art. 7(1)]}
+  - {q: "categories F1 F2 F3 F4 fireworks", expect: [eu-pyrotechnics-directive:Art. 6(1)], class: exact}
+  # ── Sanctions ──
+  - {q: "ban on exporting luxury goods to Russia", expect: [eu-sanctions-russia:Art. 3h(1)]}
+  - {q: "goods that could enhance Russian industrial capacities must not be exported", expect: [eu-sanctions-russia:Art. 3k(1)]}
+  - {q: "no re-export to Russia clause in contracts", expect: [eu-sanctions-russia:Art. 12g(1)]}
+  - {q: "prohibition to provide legal advisory and accounting services to Russian companies", expect: [eu-sanctions-russia:Art. 5n(1), eu-sanctions-russia:Art. 5n(2)]}
+  - {q: "dual-use goods export ban Belarus", expect: [eu-sanctions-belarus:Art. 1e(1), eu-sanctions-belarus:Art. 1e(2)]}
+  - {q: "Можно ли продавать запчасти для автомобилей в Россию?", expect: [eu-sanctions-russia:Art. 3k(1)]}
+  # ── Marketplace terms ──
+  - {q: "Ovoko free return within 14 days", expect: [ovoko-terms:9.1, ovoko-terms:9.5]}
+  - {q: "Ovoko is not the seller of the products", expect: [ovoko-terms:4.2]}
+  - {q: "how are search results ranked on Ovoko", expect: [ovoko-terms:14.2, ovoko-terms:14.3]}
+  - {q: "Ovoko dispute decision within 30 business days", expect: [ovoko-terms:18.6]}
+  - {q: "Ovoko terms governing law Lithuania", expect: [ovoko-terms:22.4]}
+  - {q: "parts linked to a specific vehicle security system cannot be returned", expect: [ovoko-terms:9.19]}
+  - {q: "what if the parcel does not arrive within 20 days", expect: [ovoko-terms:6.13]}
+  - {q: "Kaip grąžinti prekę per 14 dienų?", expect: [ovoko-terms:9.1, ovoko-terms:9.5, eu-crd:Art. 9(1)], lang: lt}
+  - {q: "eBay emissions defeat devices policy", expect: [ebay-vehicle-parts-policy--prohibited-restricted-items-emissions-control-defeat-devices:what-is-the-policy]}
+  - {q: "can I sell salvaged vehicle parts on eBay", expect: [ebay-vehicle-parts-policy:what-is-the-policy]}
+  # ── negatives: nothing in the corpus answers these (search should flag the results weak) ──
+  - {q: "how to train a puppy to sit", none: true}
+  - {q: "best hiking trails in Norway", none: true}
+  - {q: "symptoms of seasonal flu in children", none: true}
+  - {q: "rules for castling in chess", none: true}
+  - {q: "what is the capital of Australia", none: true}
+  - {q: "Python list comprehension syntax", none: true}
+  - {q: "who won the football world cup in 2014", none: true}
+  - {q: "vidējā gaisa temperatūra Rīgā jūlijā", none: true}
+  - {q: "как приготовить борщ", none: true}
+  - {q: "how to grow tomatoes on a balcony", none: true}
+  - {q: "Jak nauczyć się grać na gitarze?", none: true, lang: pl}
+  - {q: "plot of the novel Moby Dick", none: true}

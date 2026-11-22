@@ -1834,8 +1834,11 @@ loaders.eval = async () => {
   const runs = await api("/eval/runs");
   table($("#evtable"), runs, [["Run", r => `<a href="#" data-run="${r.id}">#${r.id}</a>`], ["When", r => fmt(r.at)],
     ["Mode", r => esc(r.mode)], ["Questions", r => r.questions],
-    ...["recall_5", "recall_10", "mrr"].map(k => [k.replace("_", "@"), (r, i = runs.indexOf(r)) =>
-      (k === "mrr" ? (+r[k]).toFixed(3) : pct(r[k])) + delta(r[k], runs[i + 1]?.[k], k === "mrr")])]);
+    ...["recall_5", "recall_10", "mrr", "ndcg_10"].map(k => [k.replace("_", "@"), (r, i = runs.indexOf(r)) =>
+      r[k] == null ? "–" : (k === "mrr" || k === "ndcg_10" ? (+r[k]).toFixed(3) : pct(r[k]))
+        + delta(r[k], runs.slice(i + 1).find(x => x.mode === r.mode)?.[k], k === "mrr" || k === "ndcg_10")]),
+    ["p95", r => r.p95_ms == null ? "–" : `${r.p95_ms} ms`],
+    ["Negatives flagged", r => r.negatives?.questions ? `${r.negatives.flagged}/${r.negatives.questions}` : "–"]]);
   if (!runs.length) $("#evtable").innerHTML = `<tr><td class="empty">No runs yet: <code>docai eval</code></td></tr>`;
 };
 $("#evtable").addEventListener("click", async e => {
@@ -1844,15 +1847,25 @@ $("#evtable").addEventListener("click", async e => {
   const r = await api(`/eval/runs/${id}`);
   const rows = r.details || [];
   const render = missesOnly => {
-    const xs = missesOnly ? rows.filter(x => !x.rank || x.rank > 5) : rows;
+    const xs = missesOnly ? rows.filter(x => x.none ? !x.weak : !x.rank || x.rank > 5) : rows;
     $("#evqs").innerHTML = xs.length ? `<tr><th>Question</th><th>Expected</th><th>Rank</th><th>Top results</th></tr>` + xs.map(x => `<tr>
       <td>${esc(x.q)} <a class="small" href="#search?q=${encodeURIComponent(x.q)}">Search</a></td>
       <td class="meta">${(x.expect || []).map(esc).join("<br>")}</td>
-      <td class="${!x.rank ? "bad" : x.rank > 5 ? "warn" : "ok"}">${x.rank || "miss"}</td>
+      <td class="${x.none ? (x.weak ? "ok" : "bad") : !x.rank ? "bad" : x.rank > 5 ? "warn" : "ok"}">${x.none ? (x.weak ? "flagged" : "not flagged") : x.rank || "miss"}
+        ${x.class ? `<div class="meta">${esc(x.class)} · ${esc(x.lang || "")}${x.confidence != null ? ` · sim ${(+x.confidence).toFixed(2)}` : ""}</div>` : ""}</td>
       <td class="meta">${(x.top || []).slice(0, 5).map(t => (x.expect || []).includes(t) ? `<b>${esc(t)}</b>` : esc(t)).join("<br>")}</td></tr>`).join("")
       : `<tr><td class="empty">Every question found in the top 5.</td></tr>`;
   };
+  const by = r.summary?.by || {}, ng = r.summary?.negatives;
+  const brk = f => by[f] ? `<table style="margin:6px 0"><tr><th>${f}</th><th>n</th><th>r@5</th><th>r@10</th><th>MRR</th><th>nDCG</th></tr>
+    ${Object.entries(by[f]).map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.questions}</td><td>${pct(x["recall@5"])}</td>
+      <td>${pct(x["recall@10"])}</td><td>${(+x.mrr).toFixed(3)}</td><td>${(+x["ndcg@10"]).toFixed(3)}</td></tr>`).join("")}</table>` : "";
   $("#evdetail").innerHTML = `<h3>Run #${r.id} · ${esc(r.mode)} · ${fmt(r.at)}</h3>
+    ${ng ? `<p class="meta">Negatives: ${ng.flagged}/${ng.questions} flagged weak at similarity ${ng.threshold};
+      answerable flagged ${ng.answerable_flagged}${ng.suggested ? ` · best cut ${ng.suggested.threshold}
+      (keeps ${pct(ng.suggested.answerable_kept)} answerable, flags ${pct(ng.suggested.negatives_flagged)} negatives)` : ""}</p>` : ""}
+    <div class="row" style="gap:18px;align-items:flex-start">${brk("class")}${brk("lang")}</div>
+    <details><summary class="meta">By source</summary>${brk("source")}</details>
     <label class="meta"><input type="checkbox" id="evmiss"> Only misses and ranks over 5</label>
     <div class="scroll"><table id="evqs"></table></div>`;
   $("#evmiss").onchange = e2 => render(e2.target.checked);
@@ -1867,7 +1880,7 @@ loaders.system = async () => {
     const c = s.corpus, st = s.settings;
     el.innerHTML = `<div class="card"><b>Corpus</b><div class="row" style="gap:18px;margin-top:6px">
         <span>${c.sources} sources</span><span>${c.documents} documents</span><span>${c.clauses} clauses</span>
-        <span class="${c.embedded < c.clauses ? "warn" : "ok"}">${c.embedded} embedded</span>
+        <span class="${c.embedded < c.units ? "warn" : "ok"}">${c.embedded}/${c.units} units embedded</span>
         <span><a href="#graph">${c.proposed_edges} links to review</a></span>
         <span><a href="#alerts">${c.new_alerts} new alerts</a></span><span><a href="#changes">${c.new_changes} new changes</a></span></div>
         <div class="meta" style="margin-top:6px">Embeddings: <span class="${s.embeddings === "ok" ? "ok" : "bad"}">${esc(s.embeddings)}</span>

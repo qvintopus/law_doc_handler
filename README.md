@@ -46,7 +46,7 @@ later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the
 | `docai worker` | Scheduler + jobs (tick every 10 min, nightly eval 03:30) |
 | `docai notices` | Change / failure notices sent (webhook / e-mail, see `.env.example`) |
 | `docai templates sync` / `list` / `render ID values.json [--cite ID]` | Templates and drafts |
-| `docai eval [--mode hybrid] [--url URL] [--set center=0,0.3 --set rare_df=0,25]` | Golden-set retrieval quality (tests/golden.yaml); `--set` sweeps search knobs |
+| `docai eval [--mode hybrid] [--url URL] [--set center=0,0.3] [--only class=cross] [--by-source] [--fail-below recall@10=0.9] [--max-drop 0.02] [--json]` | Golden-set retrieval quality (tests/golden.yaml); `--set` sweeps search knobs; `--fail-below`/`--max-drop` gate (exit 1) |
 | `docai check-listing "title" [--description …] [--marketplace allegro]` | Listing vs banned/restricted rules (rules.yaml) + related clauses |
 | `docai serve` / `docai mcp` | REST API / MCP server |
 
@@ -227,6 +227,26 @@ Available as MCP `check_listing`, REST `POST /listings/check`, the UI's "Listing
 
 ## Search quality
 
-`docai eval` runs tests/golden.yaml (44 questions in EN/LV/RU with known answering clauses). Current results:
-hybrid recall@5 1.00, recall@10 1.00, MRR 0.74 (semantic alone MRR 0.78, keyword alone recall@10 0.40).
-The worker re-runs it nightly and sends a notice if recall drops. Add a question whenever a real query fails.
+`docai eval` runs tests/golden.yaml: 180 questions over all 38 sources (EN / LV / RU, a few LT / PL), each with
+the clause(s) that answer it, a class (concept, definition, citation, exact term, cross EU↔national) and 12
+negatives that nothing in the corpus answers. It reports recall@1/@5/@10, MRR, nDCG@10, p50/p95 latency and
+breakdowns by class, language and source (`--by-source`); runs are kept in `ops.eval_runs` and shown in the Eval tab.
+
+Results (Nov 2026, full local corpus, run #9):
+
+| mode | r@1 | r@5 | r@10 | MRR | nDCG@10 | p95 |
+|---|---|---|---|---|---|---|
+| hybrid | 0.66 | 0.94 | 0.97 | 0.78 | 0.81 | 169 ms |
+| semantic | 0.60 | 0.93 | 0.96 | 0.74 | 0.79 | 52 ms |
+| keyword | 0.37 | 0.67 | 0.77 | 0.50 | 0.55 | 122 ms |
+
+Calibration (`--set` sweeps on that corpus): `CENTER` 0.3 and `KEYWORD_WEIGHT` 0.1 stay (best MRR/nDCG, neighbours
+within a question or two); `FULL_MATCH` is now off (0.9 cost five ranks for one). **Weak results**: each hit carries
+`similarity` (cosine to the question) and a search its best as `confidence`; under `WEAK_SIMILARITY` 0.5 it is
+`weak: true` with a note, so AI clients can say "not covered" instead of stretching a hit. Negatives top out at 0.49
+and answerable questions start at 0.51, so it is a hint; rare-word lookups and citations are never weak.
+**Citations**: "Art. 30 DSA", "GDPR Article 17", "PTAL 12. pants" are read as `source:… in:"Art. N"` (law names and
+acronyms from the loaded short titles; ambiguous ones are skipped).
+
+Gate: `docai eval --mode hybrid --fail-below recall@10=0.95 --max-drop 0.02` exits 1 on a regression; the worker
+runs the same drop check nightly and sends a notice. Add a question whenever a real query fails.

@@ -58,13 +58,30 @@ def latest_consolidated(celex: str, today: dt.date | None = None) -> str | None:
     return max(rows, key=lambda c: c[-8:]) if rows else None
 
 
+def _last_consolidated(entry: dict) -> str | None:
+    """Lookup failed: keep the consolidated text fetched before (crawl.urls) rather than fall back to the act as
+    adopted, which would silently drop every later amendment."""
+    base = "0" + entry["celex"][1:]
+    try:
+        from ..db import conn
+        with conn() as c:
+            urls = [r["url"] for r in c.execute("SELECT url FROM crawl.urls WHERE source_id=%s AND url LIKE %s",
+                                                 (entry["id"], f"%CELEX:{base}-%"))]
+    except Exception:      # no database (tests)
+        return None
+    found = sorted({m.group(0) for u in urls if (m := re.search(rf"{base}-\d{{8}}", u))}, key=lambda c: c[-8:])
+    if found:
+        log.warning("consolidated lookup for %s failed: using last known %s", entry["celex"], found[-1])
+    return found[-1] if found else None
+
+
 def effective_celex(entry: dict) -> str:
     """`consolidated: true` → the latest consolidated text (resolved once per process), else the act as adopted."""
     celex = entry["celex"]
     if not entry.get("consolidated"):
         return celex
     if celex not in _resolved:
-        _resolved[celex] = latest_consolidated(celex) or celex
+        _resolved[celex] = latest_consolidated(celex) or _last_consolidated(entry) or celex
     return _resolved[celex]
 
 
@@ -251,7 +268,11 @@ class EurLex(Reader):
                     self._table(ch, node, path, annex)
                 elif ch.tag == "div" and "grid-list" in cls and "grid-list-column" not in cls:
                     self._grid_point(ch, node, path, annex)
+                elif ch.tag == "div" and not ch.xpath(".//p|.//div|.//table"):
+                    own.append(_text(ch))       # consolidated: <div class="norm inline-element">text</div>
                 elif ch.tag == "div":
+                    if (ch.text or "").strip():
+                        own.append(clean(ch.text))
                     walk(ch)
 
         walk(el)

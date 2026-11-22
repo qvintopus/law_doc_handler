@@ -609,7 +609,8 @@ def eval_runs(limit: int = 30):
     """Golden-set retrieval quality history (`docai eval`)."""
     from .db import conn
     with conn() as c:
-        return c.execute("""SELECT id, at, mode, questions, recall_5, recall_10, mrr,
+        return c.execute("""SELECT id, at, mode, questions, recall_5, recall_10, mrr, ndcg_10, p95_ms,
+                                   summary->'negatives' AS negatives,
                                    jsonb_array_length(details) AS rows FROM ops.eval_runs ORDER BY at DESC LIMIT %s""",
                          (limit,)).fetchall()
 
@@ -634,6 +635,8 @@ def system():
                                      (SELECT count(DISTINCT source_id) FROM source.documents WHERE valid_to IS NULL) AS sources,
                                      (SELECT count(*) FROM clause.clauses cl JOIN source.documents d ON d.id=cl.doc_id
                                        WHERE d.valid_to IS NULL) AS clauses,
+                                     (SELECT count(*) FROM clause.clauses cl JOIN source.documents d ON d.id=cl.doc_id
+                                       WHERE d.valid_to IS NULL AND cl.is_unit) AS units,
                                      (SELECT count(*) FROM vector.embeddings e JOIN clause.clauses cl ON cl.id=e.clause_id
                                        JOIN source.documents d ON d.id=cl.doc_id WHERE d.valid_to IS NULL) AS embedded,
                                      (SELECT count(*) FROM clause.edges WHERE valid_to_doc IS NULL AND status='proposed') AS proposed_edges,

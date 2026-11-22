@@ -26,6 +26,12 @@ DEFAULT_STEPS = [
 ]
 
 
+def is_mhtml(data: bytes) -> bool:
+    """MHTML by content: browsers' 'Save as' sometimes names the archive .html."""
+    head = data[:4096].lower()
+    return b"mime-version:" in head and b"multipart/related" in head and not head.lstrip().startswith(b"<")
+
+
 def from_mhtml(data: bytes) -> tuple[bytes, str | None]:
     """A single-file web page archive (.mhtml/.mht, Chrome 'Save as MHTML') → (its main HTML as UTF-8, the address it
     was saved from). Styles, scripts and images in the archive are dropped: only the page text matters."""
@@ -197,7 +203,7 @@ def add_file(task_id: int, filename: str, data: bytes, reference_url: str | None
     if len(data) > MAX_FILE:
         raise ValueError(f"{filename} is too large ({len(data)} bytes, max {MAX_FILE})")
     saved_from = None
-    if Path(filename).suffix.lower() in (".mhtml", ".mht"):
+    if Path(filename).suffix.lower() in (".mhtml", ".mht") or is_mhtml(data):
         data, saved_from = from_mhtml(data)
         filename = Path(filename).stem + ".html"
         reference_url = reference_url or saved_from

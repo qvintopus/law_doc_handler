@@ -10,6 +10,7 @@ from .search import Scope
 
 INSTRUCTIONS = """Legal document database (EU and Baltic law, marketplace terms).
 Workflow: `search` to find clauses → `get_clauses`/`get_context` for exact text → cite with the returned `citation`.
+`weak: true` on a search means nothing closely matched: say the loaded law may not cover it rather than stretching a hit.
 Scope narrows any search: include (source_ids, tags, jurisdiction, language), `within` parts of a document
 (e.g. {"source_id": "eu-ai-act", "path": "Chapter III"}), `exclude_*` (e.g. exclude_clause_ids = results you already
 have, to get more), and `as_of` for the law on a past date. Paths look like 'Art. 5(1)(a)', 'Annex III 1', 'Recital 12'.
@@ -87,6 +88,7 @@ def compact_search(r: dict) -> dict:
             "jurisdiction": x["jurisdiction"], "type": x["doc_type"], "language": x["language"]}.items() if v})
         s = x.get("source") or {}
         hit = {"clause_id": x["clause_id"], "doc_id": x["doc_id"], "citation": x["citation"], "level": x["level"],
+               "similarity": x.get("similarity"),
                "context": x["context"], "heading": x["heading"], "text": x["text"], "matched_by": x["matched_by"],
                "links": {k: v for k, v in {"online": s.get("online_url"), "pdf_page": s.get("pdf_page_url"),
                                           "file": None if s.get("online_url") else s.get("file_url"),
@@ -95,6 +97,10 @@ def compact_search(r: dict) -> dict:
                                 "online": e["online_url"], "viewer": e["viewer_url"]} for e in x.get("equivalents") or []]}
         hits.append({k: v for k, v in hit.items() if v not in (None, [], {})})
     out = {"query": r["query"], "mode": r["mode"], "count": r["count"], "documents": docs, "results": hits}
+    if r.get("confidence") is not None:
+        out["confidence"] = r["confidence"]          # best meaning similarity; `weak` = probably no real answer
+    if r.get("weak"):
+        out["weak"] = True
     if r.get("refine"):
         out["refine"] = r["refine"]
     if r.get("synonyms"):

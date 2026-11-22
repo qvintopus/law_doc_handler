@@ -207,7 +207,13 @@ LOOKUP_KEYWORD_WEIGHT = 1.0
 # KEYWORD_WEIGHT. Needed for "P1 kategorijas pirotehniskie izstrādājumi drošības jostu nospriegošanas sistēmas", where
 # Art. 12(9) and Directive 7(4) match every word but meaning search returns only tariff tables (centring doesn't
 # move them). Full GPU data (center 0.3, rare_df 25): see `docai eval --set full_match=…`.
-FULL_MATCH = 0.9         # share of the question's word weight (0 = off); needs at least 2 words
+# below this best similarity (question vs clause, uncentred) results are flagged weak (`weak`, a note): a hint, not a
+# verdict. Golden set Nov 2026: negatives ≤ 0.49, answerable ≥ 0.51 (rare-word lookups and citations are exempt);
+# `docai eval` prints the best cut for the current corpus
+WEAK_SIMILARITY = 0.5
+# share of the question's word weight (0 = off); needs at least 2 words. Off since the Nov 2026 eval on the full
+# corpus (180 questions): 0.9 cost five questions a rank or two and gained one
+FULL_MATCH = 0.0
 FULL_MATCH_WEIGHT = 1.0
 FULL_MATCH_MAX = 5       # only when this few clauses match that fully ("deployer AI system" matches dozens: no boost)
 # …and only when the question has a rare word (df ≤ RARE_DF, synonyms included): without one, clauses that happen to
@@ -274,6 +280,70 @@ class ParsedQuery(BaseModel):
 # in:art 5 / in:chapter III (unquoted) → in:"art 5"
 _BARE_PART = re.compile(r'(?<!\S)(-?(?:in|within|part):)((?:art(?:icle)?|chapter|chap|section|annex|recital|title|pt|point)'
                         r'\.?)\s+([0-9IVXLC]+[a-z]?(?:\(\w+\))*)(?=\s|$)', re.I)
+
+
+_ALIASES: tuple[float, dict[str, str]] = (0.0, {})
+_ART_REF = re.compile(r"(?i)\b(?:art(?:icle|s?\.)?|pants|panta|статья|ст\.)\s*(\d+[a-z]?(?:[¹²³⁴⁵⁶⁷⁸⁹]+)?)\b"
+                      r"|\b(\d+[a-z]?(?:[¹²³⁴⁵⁶⁷⁸⁹]+)?)\.?\s*(?:pants|panta|pantā)\b")
+
+
+def law_aliases(c=None) -> dict[str, str]:
+    """lower-case name → source_id for citations ('DSA', 'GDPR', 'AI Act', 'PTAL', 'eu-crd'); an alias that fits
+    several sources is dropped. Cached for 10 minutes."""
+    global _ALIASES
+    if time.monotonic() - _ALIASES[0] < 600 and _ALIASES[1]:
+        return _ALIASES[1]
+    owners: dict[str, set[str]] = {}
+    with (conn() if c is None else _nullctx(c)) as cc:
+        rows = cc.execute("SELECT DISTINCT source_id, short_title FROM source.documents WHERE valid_to IS NULL").fetchall()
+    for r in rows:
+        sid, st = r["source_id"], (r["short_title"] or "")
+        names = {sid, re.sub(r"^(eu|lv|lt|ee)-", "", sid), re.sub(r"^(eu|lv|lt|ee)-", "", sid).replace("-", " ")}
+        if st and len(st) <= 40:
+            names.add(st)
+        names |= set(re.findall(r"\b[A-Z][A-Z0-9]{1,7}\b", st))                       # GDPR, PTAL, PSD2, ADR
+        caps = [w for w in re.findall(r"[A-Za-z]+", re.sub(r"\(.*?\)", "", st)) if w[0].isupper()]
+        if len(caps) >= 2:
+            names.add("".join(w[0] for w in caps))                               # Digital Services Act → DSA
+        for n in names:
+            if len(n) >= 3:                     # 'EU', 'AI', 'MK' are too ambiguous on their own
+                owners.setdefault(n.lower(), set()).add(sid)
+    _ALIASES = (time.monotonic(), {n: next(iter(o)) for n, o in owners.items() if len(o) == 1})
+    return _ALIASES[1]
+
+
+class _nullctx:
+    def __init__(self, c):
+        self.c = c
+
+    def __enter__(self):
+        return self.c
+
+    def __exit__(self, *a):
+        return False
+
+
+def cite_rewrite(q: str, aliases: dict[str, str]) -> tuple[str, str | None]:
+    """'Art. 30 DSA' / 'GDPR Article 17' / 'PTAL 12. pants' → ('source:eu-dsa in:"Art. 30"', 'eu-dsa Art. 30').
+    Only when the query has no operators of its own and names exactly one article and one law."""
+    if not q or re.search(r"\b(source|src|law|in|within|part):", q, re.I):
+        return q, None
+    refs = list(_ART_REF.finditer(q))
+    if len(refs) != 1:
+        return q, None
+    num = refs[0][1] or refs[0][2]
+    rest = (q[:refs[0].start()] + " " + q[refs[0].end():])
+    hits = []
+    for name, sid in aliases.items():
+        m = re.search(r"(?i)(?<![\w-])" + re.escape(name) + r"(?![\w-])", rest)
+        if m:
+            hits.append((len(name), sid, m))
+    if not hits or len({h[1] for h in hits}) > 1 and len({h[1] for h in hits if h[0] == max(x[0] for x in hits)}) > 1:
+        return q, None
+    _, sid, m = max(hits, key=lambda h: h[0])
+    left = " ".join((rest[:m.start()] + " " + rest[m.end():]).split())
+    left = re.sub(r"(?i)^(of|the|under|in)\b\s*|\s*\b(of|the|under|in)$", "", left).strip(" ,.?")
+    return f'source:{sid} in:"Art. {num}" {left}'.strip(), f"{sid} Art. {num}"
 
 
 def parse_query(q: str) -> ParsedQuery:
@@ -418,8 +488,8 @@ def centroid(c, languages: list[str] | None):
     return _centroids["by_lang"].get(lang, _centroids["by_lang"].get(""))
 
 
-def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[int]:
-    """Nearest clauses by meaning, best first."""
+def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[tuple[int, float]]:
+    """Nearest clauses by meaning, best first, with cosine similarity."""
     c.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
     c.execute("SET LOCAL hnsw.ef_search = 200")
     rows = c.execute(
@@ -428,9 +498,9 @@ def _semantic_ids(c, qv, where: str, params: list, pool_n: int) -> list[int]:
               FROM vector.embeddings e JOIN clause.clauses c ON c.id=e.clause_id
               JOIN source.documents d ON d.id=c.doc_id
               WHERE {where} ORDER BY e.embedding <=> %s LIMIT %s)
-            SELECT id FROM hits ORDER BY dist""",
+            SELECT id, dist FROM hits ORDER BY dist""",
         [qv, *params, qv, pool_n]).fetchall()
-    return [r["id"] for r in rows]
+    return [(r["id"], 1 - float(r["dist"])) for r in rows]
 
 
 def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "semantic", "keyword"] = "hybrid",
@@ -444,14 +514,24 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
     `keyword_weight`, `center`, `rare_df` and `full_match` override the tuned constants (`docai eval --set`)."""
     t0 = time.monotonic()
     scope = scope or Scope()
-    pq, rq = parse_query(query), parse_query(refine or "")
+    cited = None
+    try:
+        query_eff, cited = cite_rewrite(query, law_aliases())
+    except Exception:          # no documents table yet
+        query_eff = query
+    pq, rq = parse_query(query_eff), parse_query(refine or "")
     where, params = scope_sql(scope)
     # what ranks: free words, else the quoted phrases
     rank_q = pq.text or " ".join(pq.phrases)
     pool_n = max(50, limit * 5)
     ranked: dict[int, float] = {}
     matched: dict[int, list[str]] = {}
+    sims: dict[int, float] = {}        # cosine similarity to the raw question (meaning hits only)
+    fulls: set[int] = set()
     notes: list[str] = []
+    if cited:
+        notes.append(f"Read as a citation: {cited} (search source:… in:… to choose yourself).")
+    lookup = False
 
     with conn() as c:
         for q_, req in ((pq, False), (rq, True)):
@@ -512,6 +592,7 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             if mode == "hybrid" and rare and len(slots) <= LOOKUP_MAX_WORDS and kw < LOOKUP_KEYWORD_WEIGHT \
                     and is_lookup(_own_dfs(c, slots), rare):
                 kw = LOOKUP_KEYWORD_WEIGHT
+                lookup = True
                 notes.append("Rare term: clauses containing the exact word are listed first.")
             full = FULL_MATCH if full_match is None else full_match
             # only questions with a rare word: "definition of provider under the AI Act" is all common words
@@ -528,7 +609,14 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             lam = CENTER if center is None else center
             cen = centroid(c, scope.language or pq.langs) if lam else None
             sem_q = centered(qv, cen, lam)
-            for rank, cid in enumerate(_semantic_ids(c, sem_q, where, params, pool_n)):
+            hits = _semantic_ids(c, sem_q, where, params, pool_n)
+            if lam and hits:          # centring moves the scale: report similarity to the question as asked
+                raw = c.execute("SELECT clause_id, 1 - (embedding <=> %s) AS s FROM vector.embeddings "
+                                "WHERE clause_id = ANY(%s)", (qv, [h[0] for h in hits])).fetchall()
+                sims.update({r["clause_id"]: float(r["s"]) for r in raw})
+            else:
+                sims.update(dict(hits))
+            for rank, (cid, _) in enumerate(hits):
                 ranked[cid] = ranked.get(cid, 0) + 1 / (60 + rank)
                 matched.setdefault(cid, []).append("meaning")
 
@@ -578,17 +666,26 @@ def search(query: str, scope: Scope | None = None, mode: Literal["hybrid", "sema
             "text": _snippet(r["full_text"], " ".join([rank_q, rq.text, *rq.phrases])),
             "page_start": r["page_start"], "page_end": r["page_end"], "citation": citation(r),
             "score": round(ranked[cid], 5), "matched_by": matched.get(cid, []),
+            "similarity": round(sims[cid], 4) if cid in sims else None,
             "source": src, "viewer_url": view,
         })
         if len(results) >= limit:
             break
     attach_equivalents(results, " ".join(x for x in (query, refine) if x))
+    confidence = max((r["similarity"] for r in results if r["similarity"] is not None), default=None)
+    # a clause holding (nearly) all the question's words is a real answer even when meaning is far
+    # rare-word lookups and citations are answered by the words themselves
+    weak = confidence is not None and confidence < WEAK_SIMILARITY and not (fulls or lookup or cited)
+    if weak:
+        notes.append(f"Nothing closely matches (best meaning similarity {confidence:.2f} < {WEAK_SIMILARITY}): "
+                     "these may not answer the question; try other words or check the law is loaded.")
 
     ms = int((time.monotonic() - t0) * 1000)
     log_query(client, "search", {"query": query, "scope": scope.model_dump(mode="json", exclude_defaults=True),
                                  "mode": mode, "level": level, "limit": limit, "refine": refine},
               [r["clause_id"] for r in results], ms)
     return {"query": query, "refine": refine, "mode": mode_used, "count": len(results), "results": results,
+            "confidence": confidence, "weak": weak,
             "understood": describe(pq) + [{"kind": "synonyms", "value": f"{x['word']} = " + ", ".join(x["also"])}
                                           for x in syn_used],
             "synonyms": syn_used, "refine_understood": describe(rq), "notes": notes, "ms": ms}

@@ -21,6 +21,8 @@ CONSOLIDATED = """<html><body>
      <div class="grid-list-column-2"><p class="norm">whether the seller is a trader;</p></div></div>
    </div></div>
   <div class="norm"><span class="no-parag">2.  </span><p class="norm inline-element">Member States may add more.</p></div>
+  <div class="norm"><span class="no-parag">3.  </span>
+   <div class="norm inline-element">Text placed straight in the div, as in Reg. 833/2014 Art. 3h(1).</div></div>
  </div></div></div>
 <div id="anx_I"><p class="title-annex-1">ANNEX I</p><p class="norm">Model form.</p></div>
 </body></html>""".encode()
@@ -53,6 +55,7 @@ def test_consolidated_layout():
     assert rows["Art. 6a"]["heading"] == "Online marketplaces"
     assert rows["Art. 6a(1)(a)"]["text"] == "whether the seller is a trader;"
     assert rows["Art. 6a(2)"]["text"] == "Member States may add more."
+    assert rows["Art. 6a(3)"]["text"].startswith("Text placed straight in the div")   # leaf div text is kept
     assert "▼M2" not in "".join(r["full_text"] for r in rows.values())
     assert "Annex I" in rows
 
@@ -121,3 +124,14 @@ def test_flat_consolidated_layout():
     assert rows["Art. 1"]["heading"] == "Mērķi" and rows["Art. 1"]["text"] == "Mērķis ir tests."
     assert rows["Art. 2(1)"]["text"] == "“detaļa” nozīmē detaļu;"
     assert "Annex I" in rows
+
+
+def test_failed_consolidated_lookup_keeps_last_known_text(monkeypatch):
+    """A SPARQL outage must not swap a consolidated source back to the act as adopted (drops amendments)."""
+    monkeypatch.setattr(eurlex, "latest_consolidated", lambda celex: None)
+    monkeypatch.setattr(eurlex, "_resolved", {})
+    monkeypatch.setattr(eurlex, "_last_consolidated", lambda e: "02005L0029-20260927")
+    assert eurlex.effective_celex({"id": "x", "celex": "32005L0029", "consolidated": True}) == "02005L0029-20260927"
+    monkeypatch.setattr(eurlex, "_resolved", {})
+    monkeypatch.setattr(eurlex, "_last_consolidated", lambda e: None)
+    assert eurlex.effective_celex({"id": "x", "celex": "32005L0029", "consolidated": True}) == "32005L0029"
