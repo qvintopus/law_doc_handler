@@ -36,15 +36,24 @@ docker compose run --rm docai docai ingest
 docker compose run --rm docai docai templates sync
 ```
 
-Put a TLS reverse proxy (Caddy / Traefik / nginx) in front of ports 8000 (REST + UI) and 8001 (MCP);
-compose binds them to 127.0.0.1 only. Claude Code then connects with:
+For an internet-facing server use the prod override instead of plain `docker compose up -d`:
+
+```bash
+echo "DOCAI_DOMAIN=docai.example.eu" >> .env                 # DNS A/AAAA record → this server; ports 80+443 open
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+It adds Caddy (automatic TLS, `Caddyfile`) in front of the web app, which serves UI, REST (`/v1`) and MCP (`/mcp`);
+the separate :8001 MCP server is not started (`--profile separate-mcp` if wanted). Restart policies, a healthcheck
+on `docai`, and a `backup` service writing a nightly `pg_dump` to `./backups` (kept `DOCAI_BACKUP_KEEP_DAYS`, 14).
+Claude Code then connects with:
 
 ```json
 {"mcpServers": {"docai": {"type": "http", "url": "https://docai.example.eu/mcp",
                           "headers": {"Authorization": "Bearer <DOCAI_API_KEY>"}}}}
 ```
 
-Backups: `pg_dump` of the `docai` database + the `data/files` folder (content-addressed, so rsync is cheap).
+Backups: copy `./backups` and the `data/files` folder (content-addressed, so rsync is cheap) off the machine.
 
 ## 1b. Integrating another project over the internet
 

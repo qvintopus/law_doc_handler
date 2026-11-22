@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # internet exposure (see docs/DEPLOY.md)
     cors_origins: str | None = None         # comma-separated browser origins allowed to call the API ("*" = any)
     max_body_mb: float = 25.0               # request body limit (uploads included)
+    forwarded_allow_ips: str = "127.0.0.1"  # proxies trusted for X-Forwarded-For/Proto (prod compose: Caddy)
     rate_limit_per_minute: int = 240        # per API key (or client IP without one); 0 = off
     # structured JSON events for other systems (change.detected, crawl.failed), HMAC-signed with the secret
     event_webhook_url: str | None = None

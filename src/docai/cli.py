@@ -292,7 +292,8 @@ def notices(limit: int = 20):
 def serve(host: str = "127.0.0.1", port: int = 8000):
     """Run the REST API."""
     import uvicorn
-    uvicorn.run("docai.api:app", host=host, port=port)
+    uvicorn.run("docai.api:app", host=host, port=port, proxy_headers=True,
+                forwarded_allow_ips=settings().forwarded_allow_ips)
 
 
 @app.command()

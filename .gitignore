@@ -11,3 +11,4 @@ data/files/*
 !data/files/templates/
 !data/db/
 .pytest_cache/
+backups/

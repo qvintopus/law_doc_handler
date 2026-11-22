@@ -1,0 +1,74 @@
+# Internet-facing single server: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# (add -f docker-compose.gpu.yml on a GPU box). Needs DOCAI_DOMAIN and DOCAI_API_KEY in .env; DNS A/AAAA → this host.
+# Caddy terminates TLS (automatic Let's Encrypt) and is the only thing listening publicly; UI, REST (/v1) and
+# MCP (/mcp) are all served by the `docai` service.
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  caddy:
+    image: caddy:2
+    <<: *restart
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOCAI_DOMAIN: ${DOCAI_DOMAIN:?set DOCAI_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      docai:
+        condition: service_healthy
+
+  docai:
+    <<: *restart
+    environment:
+      DOCAI_FORWARDED_ALLOW_IPS: "*"        # only Caddy reaches it (host port bound to 127.0.0.1)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  worker:
+    <<: *restart
+
+  # MCP is served by `docai` at /mcp; the separate :8001 server only starts with --profile separate-mcp
+  mcp:
+    profiles: [separate-mcp]
+
+  postgres:
+    <<: *restart
+  embeddings:
+    <<: *restart
+  gotenberg:
+    <<: *restart
+  crawl4ai:
+    <<: *restart
+
+  # Nightly pg_dump into ./backups (older than DOCAI_BACKUP_KEEP_DAYS removed). Copy ./backups and ./data/files
+  # off the machine (rsync / restic).
+  backup:
+    image: pgvector/pgvector:pg17
+    <<: *restart
+    environment:
+      PGPASSWORD: docai
+      KEEP_DAYS: ${DOCAI_BACKUP_KEEP_DAYS:-14}
+    volumes: ["./backups:/backups"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/docai-$$(date +%Y%m%d-%H%M).dump
+          pg_dump -h postgres -U docai -Fc docai > "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup $$f"
+          find /backups -name 'docai-*.dump' -mtime +$$KEEP_DAYS -delete
+          sleep 86400
+        done
+
+volumes:
+  caddy_data:
+  caddy_config:
