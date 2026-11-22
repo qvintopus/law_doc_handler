@@ -21,7 +21,9 @@ Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8000/m
 app at `http://localhost:8000/mcp`, so from another machine one tunnel is enough:
 `cloudflared tunnel --url http://localhost:8000`, then
 `claude mcp add --transport http docai-remote https://<tunnel-host>/mcp --header "X-API-Key: <key>"`.
-The web UI (search, documents, crawl status, change review, drafting) is at `http://localhost:8000/`.
+The web UI is at `http://localhost:8000/`: search, documents, crawl, intake, changes, drafting, listing check,
+plus admin tabs: alerts (impact notes), watch-lists, links (edge review queue, clause versions, tags),
+tags vocabulary, collections + summaries, eval history, system (corpus, worker jobs, API keys).
 Set `DOCAI_API_KEY` in `.env` to require a key on REST and MCP (`Authorization: Bearer …`); see docs/DEPLOY.md.
 Without Docker for the app: `uv sync`, then the same commands as `uv run docai …` (Postgres on :5433,
 embeddings on :8080, Gotenberg on :3001, set `DOCAI_GOTENBERG_URL=http://localhost:3001`).

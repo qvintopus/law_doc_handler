@@ -312,10 +312,10 @@ def get_diff(change_id: int):
 
 # ── alerts + watch-lists ──
 @app.get("/alerts")
-def list_alerts(review_status: Literal["new", "confirmed", "dismissed"] | None = "new", source_id: str | None = None,
+def list_alerts(review_status: Literal["new", "confirmed", "dismissed", "all"] | None = "new", source_id: str | None = None,
                 template_id: str | None = None, limit: int = 50):
-    """Changed/removed clauses that templates, drafts, other clauses or a watch-list depend on."""
-    return alerts.list_alerts(review_status, source_id, template_id, limit)
+    """Changed/removed clauses that templates, drafts, other clauses or a watch-list depend on (review_status=all: any)."""
+    return alerts.list_alerts(None if review_status == "all" else review_status, source_id, template_id, limit)
 
 
 @app.get("/alerts/{alert_id}")
@@ -622,6 +622,36 @@ def eval_run(run_id: int):
     if not row:
         raise HTTPException(404, "no such eval run")
     return row
+
+
+@app.get("/system")
+def system():
+    """Operational overview: corpus counts, worker jobs, non-secret settings."""
+    from .db import conn
+    st = settings()
+    with conn() as c:
+        corpus = c.execute("""SELECT (SELECT count(*) FROM source.documents WHERE valid_to IS NULL) AS documents,
+                                     (SELECT count(DISTINCT source_id) FROM source.documents WHERE valid_to IS NULL) AS sources,
+                                     (SELECT count(*) FROM clause.clauses cl JOIN source.documents d ON d.id=cl.doc_id
+                                       WHERE d.valid_to IS NULL) AS clauses,
+                                     (SELECT count(*) FROM vector.embeddings e JOIN clause.clauses cl ON cl.id=e.clause_id
+                                       JOIN source.documents d ON d.id=cl.doc_id WHERE d.valid_to IS NULL) AS embedded,
+                                     (SELECT count(*) FROM clause.edges WHERE valid_to_doc IS NULL AND status='proposed') AS proposed_edges,
+                                     (SELECT count(*) FROM ops.alerts WHERE review_status='new') AS new_alerts,
+                                     (SELECT count(*) FROM crawl.changes WHERE review_status='new') AS new_changes""").fetchone()
+        jobs, recent = [], []
+        if c.execute("SELECT to_regclass('public.procrastinate_jobs') IS NOT NULL AS e").fetchone()["e"]:
+            jobs = c.execute("""SELECT task_name, status::text, count(*) AS n FROM procrastinate_jobs
+                                GROUP BY 1, 2 ORDER BY 1, 2""").fetchall()
+            recent = c.execute("""SELECT j.id, j.task_name, j.status::text, j.args, j.attempts,
+                                         (SELECT max(at) FROM procrastinate_events e WHERE e.job_id=j.id) AS at
+                                  FROM procrastinate_jobs j WHERE j.task_name <> 'tick'
+                                  ORDER BY j.id DESC LIMIT 20""").fetchall()
+    return {"embeddings": "ok" if embed.available() else "unavailable", "corpus": corpus, "jobs": jobs,
+            "recent_jobs": recent,
+            "settings": {"auth": bool(st.api_key), "public_url": st.public_url, "cors_origins": st.cors_origins,
+                         "max_body_mb": st.max_body_mb, "rate_limit_per_minute": st.rate_limit_per_minute,
+                         "event_webhook": bool(st.event_webhook_url), "embed_url": st.embed_url}}
 
 
 # ── API keys (admin scope) ──

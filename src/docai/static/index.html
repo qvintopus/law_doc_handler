@@ -291,6 +291,13 @@
     <button data-tab="changes">Changes</button>
     <button data-tab="drafts">Drafting</button>
     <button data-tab="listing">Listing check</button>
+    <button data-tab="alerts">Alerts <span id="alertcount" class="tag" hidden></span></button>
+    <button data-tab="watch">Watch-lists</button>
+    <button data-tab="graph">Links</button>
+    <button data-tab="tags">Tags</button>
+    <button data-tab="collections">Collections</button>
+    <button data-tab="eval">Eval</button>
+    <button data-tab="system">System</button>
   </nav>
   <span id="health">…</span>
 </header>
@@ -461,6 +468,52 @@
     </div>
     <div id="lout"></div>
   </section>
+  <section id="alerts">
+    <p class="meta">A clause changed or was removed, and a template, draft, linked clause or watch-list depends on it.
+      Write what it means and confirm, or dismiss.</p>
+    <div class="row"><label>Status <select id="alstatus"><option value="new">New</option><option value="all">All</option>
+      <option value="confirmed">Confirmed</option><option value="dismissed">Dismissed</option></select></label></div>
+    <div id="allist"></div>
+  </section>
+  <section id="watch">
+    <form id="wform" class="row"><input id="wname" placeholder="New watch-list name" required>
+      <input id="wowner" placeholder="Owner (optional)"><button class="primary">Create</button></form>
+    <div id="wlist"></div>
+  </section>
+  <section id="graph">
+    <form id="gform" class="row"><input id="gclause" type="number" placeholder="Clause id (search result → Links)" style="width:280px">
+      <button class="primary">Open</button><a class="small" href="#graph">Review queue</a></form>
+    <div id="gbody"></div>
+  </section>
+  <section id="tags">
+    <form id="vform" class="row"><input id="vterm" placeholder="Term, e.g. consumer-ban" required>
+      <input id="vdef" placeholder="Definition" style="flex:1 1 300px"><input id="vowner" placeholder="Owner">
+      <button class="primary">Add term</button></form>
+    <div class="scroll" style="margin-top:10px"><table id="vtable"></table></div>
+    <div id="vclauses"></div>
+  </section>
+  <section id="collections">
+    <p class="meta">Named sets of sources, usable as <code>scope.collection</code> in any search (REST and MCP).</p>
+    <div class="scroll"><table id="coltable"></table></div>
+    <form id="colform" class="card">
+      <div class="row"><input id="colid" placeholder="id, e.g. car-parts" required pattern="[A-Za-z0-9_-]+">
+        <input id="colname" placeholder="Name" required><input id="coldesc" placeholder="Description" style="flex:1 1 280px"></div>
+      <div id="colsrc" class="row" style="margin:8px 0"></div>
+      <button class="primary">Save collection</button> <span id="colmsg" class="meta"></span>
+    </form>
+    <h3>Summaries</h3><div id="sumlist"></div>
+  </section>
+  <section id="eval">
+    <p class="meta">Golden-set retrieval quality (<code>docai eval</code>): how often the expected clause is in the top 5 / 10,
+      and mean reciprocal rank. Click a run for each question.</p>
+    <div class="scroll"><table id="evtable"></table></div>
+    <div id="evdetail"></div>
+  </section>
+  <section id="system">
+    <div id="sysbody"><p class="meta">Loading…</p></div>
+    <h3>API keys</h3>
+    <div id="keybody"></div>
+  </section>
 </main>
 
 <script>
@@ -557,7 +610,8 @@ function hl(text, re) {
 }
 
 // ── routing: #search, #docs …, #doc/{id}, #doc/{id}/c/{clause}?q=… ──
-const TABS = ["search", "docs", "crawl", "intake", "changes", "drafts", "listing"];
+const TABS = ["search", "docs", "crawl", "intake", "changes", "drafts", "listing", "alerts", "watch", "graph", "tags",
+              "collections", "eval", "system"];
 const loaders = {};
 function show(id) {
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("on", s.id === id));
@@ -569,6 +623,7 @@ function route() {
   const cap = h.match(/^capture\/([\w-]+)$/);
   if (cap) { show("capture"); openCapture(cap[1]); return; }
   if (/^intake\/\d+$/.test(h)) { show("intake"); loaders.intake(); return; }
+  if (/^graph\/\d+$/.test(h)) { show("graph"); loaders.graph(); return; }
   const m = h.match(/^doc\/(\d+)(?:\/c\/(\d+))?(?:\?(.*))?$/);
   if (m) {
     show("reader");
@@ -942,6 +997,7 @@ function hitHtml(x, i, re, withDoc) {
     <div class="text snippet">${hl(snippetFrom(x.text, re), re)}</div>
     <div class="actions"><a class="small main" href="${href}">Open in document</a>
       ${sourceLinks(src, {page: x.page_start, online: x.source.online_url})}
+      <a class="small" href="#graph/${x.clause_id}" title="Links to other clauses, versions, tags, watch">Links</a>
       <button class="small" data-copy="${i}" title="Citation with its link">Copy citation</button></div></div>`;
 }
 // long clauses: start the snippet at the line holding the first highlighted word, so the reason is visible
@@ -1535,6 +1591,334 @@ $("#trender").onclick = async () => {
     loaders.drafts();
   } catch (err) { $("#tout").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
 };
+
+// ── shared bits for the admin tabs ──
+const errBox = (el, err) => el.innerHTML = `<p class="bad">${esc(err.message || err)}</p>`;
+const tags = xs => (xs || []).map(t => `<span class="tag">${esc(t)}</span>`).join("");
+// a clause node from the graph API: cite (opens reader) + Links
+function nodeLabel(n) {
+  if (!n) return "—";
+  if (n.external) return `<span class="meta">${esc(n.external)} ${esc(n.path || "")}</span>`;
+  if (n.kind && n.kind !== "clause") return `<span class="tag">${esc(n.kind)}</span> ${esc(n.ref || n.source_id || "")}`;
+  const t = `${esc(n.title || n.source_id)} ${esc(n.path || "")}`;
+  return n.clause_id ? `<span class="cite" data-id="${n.clause_id}" title="Open in document">${t}</span>
+    <a class="small" href="#graph/${n.clause_id}">Links</a>${n.retired ? ` <span class="warn">retired</span>` : ""}
+    <div class="meta">${esc(n.source_id)} · ${esc(n.language || "")}</div>` : t;
+}
+// two clicks for destructive buttons (no browser dialogs)
+function armed(b) {
+  if (b.dataset.armed) return true;
+  b.dataset.armed = 1; const t = b.textContent; b.textContent = "Sure?";
+  setTimeout(() => { delete b.dataset.armed; b.textContent = t; }, 3000);
+  return false;
+}
+const refreshAlertCount = () => api("/alerts?review_status=new&limit=200")
+  .then(r => { const n = $("#alertcount"); n.hidden = !r.length; n.textContent = r.length; }).catch(() => {});
+refreshAlertCount();
+
+// ── alerts ──
+loaders.alerts = async () => {
+  const el = $("#allist");
+  try {
+    const rows = await api(`/alerts?review_status=${$("#alstatus").value}&limit=100`);
+    el.innerHTML = rows.length ? rows.map(a => `<div class="card" id="al${a.id}">
+      <span class="tag">${esc(a.kind)}</span> <b>${esc(a.source_id)} ${esc(a.path)}</b>
+      <span class="meta">${fmt(a.created_at)} · ${esc(a.change_kind || "")}${a.effective_from ? " · in force " + esc(a.effective_from) : ""}
+        · ${esc(a.review_status)}${a.reviewed_by ? " by " + esc(a.reviewed_by) : ""}</span>
+      <div class="row" style="margin:4px 0">${sourceLinks(a.source)}</div>
+      <div class="diff"><div class="old">${esc(a.old_text || "—")}</div><div class="new">${esc(a.new_text || "—")}</div></div>
+      <div class="meta" style="margin-top:6px">
+        ${a.affected_templates?.length ? `Templates: ${tags(a.affected_templates)} ` : ""}
+        ${a.affected_generated?.length ? `Drafts: ${a.affected_generated.map(g => "#" + g).join(", ")} ` : ""}
+        ${a.watchlists?.length ? `Watch-lists: ${a.watchlists.map(w => `<a href="#watch">#${w}</a>`).join(", ")} ` : ""}
+        ${(a.affected_clauses || []).length ? `<br>Linked clauses: ${a.affected_clauses.map(c =>
+          `${esc(c.source_id)} ${esc(c.path || "")} <span class="tag">${esc(c.via || "")}</span>`).join(", ")}` : ""}</div>
+      <textarea rows="2" data-note="${a.id}" placeholder="Impact note: what this means for templates/drafts/clients"
+        style="margin-top:8px;font-family:inherit">${esc(a.impact_note || "")}</textarea>
+      <div class="row" style="margin-top:6px"><button class="small main" data-al="${a.id}" data-st="confirmed">Confirm</button>
+        <button class="small" data-al="${a.id}" data-st="dismissed">Dismiss</button>
+        ${a.review_status !== "new" ? `<button class="small" data-al="${a.id}" data-st="new">Reopen</button>` : ""}</div>
+    </div>`).join("") : `<p class="empty">No alerts.</p>`;
+  } catch (err) { errBox(el, err); }
+};
+$("#alstatus").onchange = loaders.alerts;
+$("#allist").addEventListener("click", async e => {
+  const d = e.target.dataset; if (!d.al) return;
+  const note = $(`[data-note="${d.al}"]`).value.trim() || null;
+  try {
+    await api(`/alerts/${d.al}/review`, {method: "POST", body: JSON.stringify({status: d.st, impact_note: note})});
+    loaders.alerts(); refreshAlertCount();
+  } catch (err) { errBox($(`#al${d.al}`), err); }
+});
+
+// ── watch-lists ──
+loaders.watch = async () => {
+  const el = $("#wlist");
+  try {
+    const ws = await api("/watchlists");
+    if (!ws.length) { el.innerHTML = `<p class="empty">No watch-lists. A watch-list raises an alert when any clause or source on it changes.</p>`; return; }
+    const full = await Promise.all(ws.map(w => api(`/watchlists/${w.id}`)));
+    el.innerHTML = full.map(w => `<div class="card"><b>${esc(w.name)}</b> <span class="meta">#${w.id}${w.owner ? " · " + esc(w.owner) : ""}</span>
+      <button class="small" data-wdel="${w.id}" style="float:right">Delete</button>
+      ${(w.items || []).length ? `<table style="margin-top:8px">${w.items.map(i => `<tr>
+        <td>${i.canonical_id ? `<b>${esc(i.path || i.canonical_id)}</b>` : `<span class="tag">whole source</span>`}
+          <div class="meta">${esc(i.source_id || "")}</div></td>
+        <td>${esc(i.note || "")}</td><td><button class="small" data-wrm="${i.id}">Remove</button></td></tr>`).join("")}</table>`
+        : `<p class="meta">Empty.</p>`}
+      <form class="row" data-wadd="${w.id}" style="margin-top:8px">
+        <input name="clause" type="number" placeholder="Clause id" style="width:120px">
+        <span class="meta">or</span><input name="source" placeholder="Source id (whole source)" list="srcids">
+        <input name="note" placeholder="Note" style="flex:1 1 200px"><button class="small">Add</button></form></div>`).join("")
+      + `<datalist id="srcids">${(await sourcesCache()).map(s => `<option value="${esc(s.id)}">`).join("")}</datalist>`;
+  } catch (err) { errBox(el, err); }
+};
+let _sources;
+const sourcesCache = async () => _sources ??= await api("/sources");
+$("#wform").onsubmit = async e => {
+  e.preventDefault();
+  await api("/watchlists", {method: "POST", body: JSON.stringify({name: $("#wname").value, owner: $("#wowner").value || null})});
+  $("#wname").value = ""; loaders.watch();
+};
+$("#wlist").addEventListener("click", async e => {
+  const d = e.target.dataset;
+  if (d.wdel && armed(e.target)) { await api(`/watchlists/${d.wdel}`, {method: "DELETE"}); loaders.watch(); }
+  if (d.wrm) { await api(`/watchlist-items/${d.wrm}`, {method: "DELETE"}); loaders.watch(); }
+});
+$("#wlist").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, wid = f.dataset.wadd;
+  const body = {clause_id: f.clause.value ? +f.clause.value : null, source_id: f.source.value || null, note: f.note.value || null};
+  try { await api(`/watchlists/${wid}/items`, {method: "POST", body: JSON.stringify(body)}); loaders.watch(); }
+  catch (err) { f.insertAdjacentHTML("afterend", `<p class="bad">${esc(err.message)}</p>`); }
+});
+
+// ── links: clause graph, versions, tags; without a clause, the edge review queue ──
+const EDGE_TYPES = ["references", "annex_of", "amends", "transposes", "implements", "depends_on", "conflicts_with",
+                    "equivalent", "derived_from_template", "supersedes"];
+const edgeRows = (rows, showReview = true) => rows.length ? `<div class="scroll"><table>
+  <tr><th>From</th><th>Type</th><th>To</th><th>Status</th>${showReview ? "<th></th>" : ""}</tr>
+  ${rows.map(r => `<tr><td>${nodeLabel(r.from)}</td><td><span class="tag">${esc(r.type)}</span></td><td>${nodeLabel(r.to)}</td>
+    <td><span class="${r.status === "confirmed" ? "ok" : r.status === "rejected" ? "bad" : "warn"}">${esc(r.status)}</span>
+      <div class="meta">${esc(r.provenance)}${r.confidence != null ? " · " + (+r.confidence).toFixed(2) : ""}${r.confirmed_by ? " · " + esc(r.confirmed_by) : ""}</div></td>
+    ${showReview ? `<td class="row">${r.status !== "confirmed" ? `<button class="small" data-edge="${r.id}" data-st="confirmed">Confirm</button>` : ""}
+      ${r.status !== "rejected" ? `<button class="small" data-edge="${r.id}" data-st="rejected">Reject</button>` : ""}</td>` : ""}</tr>`).join("")}
+  </table></div>` : `<p class="empty">No links.</p>`;
+loaders.graph = async () => {
+  const m = location.hash.match(/^#graph\/(\d+)/);
+  const el = $("#gbody");
+  try {
+    if (!m) {
+      $("#gclause").value = "";
+      const st = el.querySelector("#gqst")?.value ?? "proposed", ty = el.querySelector("#gqty")?.value ?? "";
+      const rows = await api(`/edges?limit=100${st ? "&status=" + st : ""}${ty ? "&type=" + ty : ""}`);
+      el.innerHTML = `<h3>Review queue</h3><p class="meta">Links proposed by embeddings or AI. Confirmed links feed
+        equivalents in search and change alerts.</p>
+        <div class="row"><select id="gqst"><option value="proposed">Proposed</option><option value="confirmed">Confirmed</option>
+          <option value="rejected">Rejected</option><option value="">Any status</option></select>
+        <select id="gqty"><option value="">Any type</option>${EDGE_TYPES.map(t => `<option>${t}</option>`).join("")}</select></div>
+        ${edgeRows(rows)}`;
+      el.querySelector("#gqst").value = st; el.querySelector("#gqty").value = ty;
+      el.querySelectorAll("select").forEach(s => s.onchange = loaders.graph);
+      return;
+    }
+    const id = +m[1]; $("#gclause").value = id;
+    const [ctx, edges, hist, tg, vocab, ws] = await Promise.all([api(`/clauses/${id}/context`), api(`/edges?clause_id=${id}`),
+      api(`/clauses/${id}/history`), api(`/clauses/${id}/tags`), api("/vocabulary"), api("/watchlists")]);
+    const c = ctx.clause;
+    el.innerHTML = `<div class="card"><span class="cite" data-id="${c.id}">${esc(ctx.citation || c.path)}</span>
+        <div class="meta">${esc(ctx.jurisdiction || "")} · ${esc(ctx.language || "")} · clause #${c.id}</div>
+        <div class="row" style="margin-top:4px">${sourceLinks(ctx.source, {page: c.page_start})}</div>
+        <div class="text snippet" style="margin-top:6px">${esc((c.full_text || c.text || "").slice(0, 900))}</div></div>
+      <h3>Links</h3>${edgeRows(edges)}
+      <form id="geform" class="row" style="margin-top:8px"><span class="meta">Add link: this clause</span>
+        <select name="type">${EDGE_TYPES.map(t => `<option>${t}</option>`).join("")}</select>
+        <input name="to" type="number" placeholder="Other clause id" required style="width:150px"><button class="small">Add</button></form>
+      <h3>Tags</h3><div>${tg.length ? tg.map(t => `<span class="tag" title="${esc(t.status)} · ${esc(t.proposed_by || "")}">${esc(t.term)}
+          ${t.status === "proposed" ? "?" : t.status === "rejected" ? "✗" : ""}</span>
+          ${t.status !== "confirmed" ? `<button class="small" data-tag="${esc(t.term)}" data-st="confirmed">Confirm</button>` : ""}
+          ${t.status !== "rejected" ? `<button class="small" data-tag="${esc(t.term)}" data-st="rejected">Reject</button>` : ""}`).join(" ")
+        : `<span class="meta">No tags.</span>`}</div>
+      ${vocab.length ? `<form id="gtform" class="row" style="margin-top:8px"><select name="term">${vocab.map(v => `<option>${esc(v.term)}</option>`).join("")}</select>
+        <button class="small">Tag</button></form>` : `<p class="meta">Add terms in the <a href="#tags">Tags</a> tab to tag clauses.</p>`}
+      <h3>Watch</h3>${ws.length ? `<form id="gwform" class="row"><select name="w">${ws.map(w => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select>
+        <input name="note" placeholder="Note"><button class="small">Add to watch-list</button></form>`
+        : `<p class="meta">Create a watch-list in <a href="#watch">Watch-lists</a> first.</p>`}
+      <h3>Versions</h3><div class="scroll"><table><tr><th>Rev</th><th>Path</th><th>Kind</th><th>In force</th><th>Text</th></tr>
+        ${hist.map(h => `<tr><td><a href="${docHref(h.doc_id, h.clause_id)}">${h.rev}</a></td>
+          <td>${esc(h.path)}${h.moved_from ? `<div class="meta">moved from ${esc(h.moved_from)}</div>` : ""}</td>
+          <td>${esc(h.change_kind || "")}</td><td>${esc(h.effective_from || h.observed_from || "")}</td>
+          <td class="meta">${esc((h.text || "").slice(0, 200))}</td></tr>`).join("")}</table></div>`;
+    $("#geform").onsubmit = async e => {
+      e.preventDefault();
+      try { await api("/edges", {method: "POST", body: JSON.stringify({from_clause_id: id, to_clause_id: +e.target.to.value, type: e.target.type.value})}); loaders.graph(); }
+      catch (err) { e.target.insertAdjacentHTML("afterend", `<p class="bad">${esc(err.message)}</p>`); }
+    };
+    if ($("#gtform")) $("#gtform").onsubmit = async e => {
+      e.preventDefault();
+      await api(`/clauses/${id}/tags`, {method: "POST", body: JSON.stringify({term: e.target.term.value, status: "confirmed"})}); loaders.graph();
+    };
+    if ($("#gwform")) $("#gwform").onsubmit = async e => {
+      e.preventDefault();
+      await api(`/watchlists/${e.target.w.value}/items`, {method: "POST", body: JSON.stringify({clause_id: id, note: e.target.note.value || null})});
+      e.target.innerHTML = `<span class="ok">Added.</span> <a href="#watch">Open watch-lists</a>`;
+    };
+  } catch (err) { errBox(el, err); }
+};
+$("#gform").onsubmit = e => { e.preventDefault(); const v = $("#gclause").value; location.hash = v ? `graph/${v}` : "graph"; };
+$("#gbody").addEventListener("click", async e => {
+  const d = e.target.dataset;
+  if (d.edge) { await api(`/edges/${d.edge}/review`, {method: "POST", body: JSON.stringify({status: d.st})}); loaders.graph(); }
+  if (d.tag) {
+    const id = location.hash.match(/^#graph\/(\d+)/)[1];
+    await api(`/clauses/${id}/tags`, {method: "POST", body: JSON.stringify({term: d.tag, status: d.st})}); loaders.graph();
+  }
+});
+
+// ── tags (controlled vocabulary) ──
+loaders.tags = async () => {
+  const v = await api("/vocabulary");
+  table($("#vtable"), v, [["Term", r => `<a href="#" data-term="${esc(r.term)}"><b>${esc(r.term)}</b></a>`],
+    ["Definition", r => esc(r.definition || "")], ["Owner", r => esc(r.owner || "")], ["Clauses", r => r.clauses]]);
+};
+$("#vform").onsubmit = async e => {
+  e.preventDefault();
+  await api("/vocabulary", {method: "POST", body: JSON.stringify({term: $("#vterm").value, definition: $("#vdef").value || null, owner: $("#vowner").value || null})});
+  $("#vterm").value = $("#vdef").value = ""; loaders.tags();
+};
+$("#vtable").addEventListener("click", async e => {
+  const t = e.target.closest("[data-term]"); if (!t) return;
+  e.preventDefault();
+  const rows = await api(`/tags/${encodeURIComponent(t.dataset.term)}/clauses?status=`);
+  $("#vclauses").innerHTML = `<h3>${esc(t.dataset.term)}</h3>` + (rows.length ? rows.map(r =>
+    `<p><span class="cite" data-id="${r.clause_id}">${esc(r.short_title || r.source_id)} ${esc(r.path)}</span>
+     <span class="meta">${esc(r.language)} · ${esc(r.status)}</span> <a class="small" href="#graph/${r.clause_id}">Links</a></p>`).join("")
+    : `<p class="empty">No clauses carry this tag. Tag clauses from search results → Links.</p>`);
+});
+
+// ── collections + summaries ──
+loaders.collections = async () => {
+  const [cols, srcs, sums] = await Promise.all([api("/collections"), sourcesCache(), api("/summaries")]);
+  table($("#coltable"), cols, [["Id", r => `<b>${esc(r.id)}</b>`], ["Name", r => esc(r.name)],
+    ["Sources", r => tags(r.sources)], ["Description", r => esc(r.description || "")],
+    ["", r => `<button class="small" data-coledit="${esc(r.id)}">Edit</button>`]]);
+  $("#coltable")._cols = cols;
+  const chosen = new Set([...document.querySelectorAll("#colsrc input:checked")].map(i => i.value));
+  $("#colsrc").innerHTML = srcs.map(s => `<label class="small" title="${esc(s.title || "")}"><input type="checkbox" value="${esc(s.id)}"
+    ${chosen.has(s.id) ? "checked" : ""}> ${esc(s.id)}</label>`).join("");
+  $("#sumlist").innerHTML = sums.length ? sums.map(x => `<div class="card"><b>${esc(x.source_id)}</b> ${esc(x.path || "whole document")}
+    <span class="meta">${esc(x.language)} · ${esc(x.model || "")} · ${fmt(x.created_at)}</span>
+    <div class="text">${esc(x.summary)}</div></div>`).join("")
+    : `<p class="empty">No summaries. AI clients save them with save_summary (MCP) or POST /summaries.</p>`;
+};
+$("#coltable").addEventListener("click", e => {
+  const id = e.target.dataset.coledit; if (!id) return;
+  const c = $("#coltable")._cols.find(x => x.id === id);
+  $("#colid").value = c.id; $("#colname").value = c.name; $("#coldesc").value = c.description || "";
+  document.querySelectorAll("#colsrc input").forEach(i => i.checked = (c.sources || []).includes(i.value));
+  $("#colform").scrollIntoView({behavior: "smooth"});
+});
+$("#colform").onsubmit = async e => {
+  e.preventDefault();
+  const source_ids = [...document.querySelectorAll("#colsrc input:checked")].map(i => i.value);
+  try {
+    await api(`/collections/${encodeURIComponent($("#colid").value)}`, {method: "PUT",
+      body: JSON.stringify({name: $("#colname").value, description: $("#coldesc").value || null, source_ids})});
+    $("#colmsg").innerHTML = `<span class="ok">Saved.</span>`; loaders.collections();
+  } catch (err) { $("#colmsg").innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
+};
+
+// ── eval history ──
+const pct = x => x == null ? "—" : (x * 100).toFixed(1) + "%";
+const delta = (a, b, mrr) => a == null || b == null ? "" : (d => d ? ` <span class="${d > 0 ? "ok" : "bad"}">${d > 0 ? "+" : ""}${mrr ? d.toFixed(3) : (d * 100).toFixed(1)}</span>` : "")(a - b);
+loaders.eval = async () => {
+  const runs = await api("/eval/runs");
+  table($("#evtable"), runs, [["Run", r => `<a href="#" data-run="${r.id}">#${r.id}</a>`], ["When", r => fmt(r.at)],
+    ["Mode", r => esc(r.mode)], ["Questions", r => r.questions],
+    ...["recall_5", "recall_10", "mrr"].map(k => [k.replace("_", "@"), (r, i = runs.indexOf(r)) =>
+      (k === "mrr" ? (+r[k]).toFixed(3) : pct(r[k])) + delta(r[k], runs[i + 1]?.[k], k === "mrr")])]);
+  if (!runs.length) $("#evtable").innerHTML = `<tr><td class="empty">No runs yet: <code>docai eval</code></td></tr>`;
+};
+$("#evtable").addEventListener("click", async e => {
+  const id = e.target.dataset.run; if (!id) return;
+  e.preventDefault();
+  const r = await api(`/eval/runs/${id}`);
+  const rows = r.details || [];
+  const render = missesOnly => {
+    const xs = missesOnly ? rows.filter(x => !x.rank || x.rank > 5) : rows;
+    $("#evqs").innerHTML = xs.length ? `<tr><th>Question</th><th>Expected</th><th>Rank</th><th>Top results</th></tr>` + xs.map(x => `<tr>
+      <td>${esc(x.q)} <a class="small" href="#search?q=${encodeURIComponent(x.q)}">Search</a></td>
+      <td class="meta">${(x.expect || []).map(esc).join("<br>")}</td>
+      <td class="${!x.rank ? "bad" : x.rank > 5 ? "warn" : "ok"}">${x.rank || "miss"}</td>
+      <td class="meta">${(x.top || []).slice(0, 5).map(t => (x.expect || []).includes(t) ? `<b>${esc(t)}</b>` : esc(t)).join("<br>")}</td></tr>`).join("")
+      : `<tr><td class="empty">Every question found in the top 5.</td></tr>`;
+  };
+  $("#evdetail").innerHTML = `<h3>Run #${r.id} · ${esc(r.mode)} · ${fmt(r.at)}</h3>
+    <label class="meta"><input type="checkbox" id="evmiss"> Only misses and ranks over 5</label>
+    <div class="scroll"><table id="evqs"></table></div>`;
+  $("#evmiss").onchange = e2 => render(e2.target.checked);
+  render(false);
+});
+
+// ── system ──
+loaders.system = async () => {
+  const el = $("#sysbody");
+  try {
+    const [s, me] = await Promise.all([api("/system"), api("/whoami")]);
+    const c = s.corpus, st = s.settings;
+    el.innerHTML = `<div class="card"><b>Corpus</b><div class="row" style="gap:18px;margin-top:6px">
+        <span>${c.sources} sources</span><span>${c.documents} documents</span><span>${c.clauses} clauses</span>
+        <span class="${c.embedded < c.clauses ? "warn" : "ok"}">${c.embedded} embedded</span>
+        <span><a href="#graph">${c.proposed_edges} links to review</a></span>
+        <span><a href="#alerts">${c.new_alerts} new alerts</a></span><span><a href="#changes">${c.new_changes} new changes</a></span></div>
+        <div class="meta" style="margin-top:6px">Embeddings: <span class="${s.embeddings === "ok" ? "ok" : "bad"}">${esc(s.embeddings)}</span>
+          (${esc(st.embed_url)})</div></div>
+      <div class="card"><b>Access</b><div class="meta">This browser uses key <b>${esc(me.key)}</b> (scope ${esc(me.scope)}).
+        Auth ${st.auth ? `<span class="ok">on</span>` : `<span class="warn">off: anyone who can reach the server has full access</span>`}
+        · public URL ${esc(st.public_url || "from request")} · CORS ${esc((st.cors_origins || "none").toString())}
+        · body limit ${st.max_body_mb} MB · rate limit ${st.rate_limit_per_minute || "off"}/min
+        · event webhook ${st.event_webhook ? "set" : "not set"}</div>
+        <div class="row" style="margin-top:6px"><a class="small" href="/docs" target="_blank" rel="noopener">REST docs (OpenAPI) ↗</a>
+          <button class="small" id="forgetkey">Forget key in this browser</button></div></div>
+      <div class="card"><b>Worker jobs</b>${s.jobs.length ? `<table style="margin-top:6px"><tr><th>Task</th><th>Status</th><th>Jobs</th></tr>
+        ${s.jobs.map(j => `<tr><td>${esc(j.task_name)}</td><td class="${j.status === "failed" ? "bad" : j.status === "succeeded" ? "ok" : ""}">${esc(j.status)}</td><td>${j.n}</td></tr>`).join("")}</table>
+        <h4>Recent (without ticks)</h4><table><tr><th>#</th><th>Task</th><th>Status</th><th>Args</th><th>When</th></tr>
+        ${s.recent_jobs.map(j => `<tr><td>${j.id}</td><td>${esc(j.task_name)}</td>
+          <td class="${j.status === "failed" ? "bad" : j.status === "succeeded" ? "ok" : ""}">${esc(j.status)}${j.attempts > 1 ? ` (${j.attempts} tries)` : ""}</td>
+          <td class="meta">${esc(JSON.stringify(j.args))}</td><td>${fmt(j.at)}</td></tr>`).join("")}</table>`
+        : `<p class="meta">No worker jobs (is <code>docai worker</code> running?).</p>`}</div>`;
+    $("#forgetkey").onclick = () => { try { localStorage.removeItem("docai-key"); } catch {}
+      document.cookie = "docai_key=; path=/; max-age=0"; location.reload(); };
+  } catch (err) { errBox(el, err); }
+  loadKeys();
+};
+async function loadKeys(created) {
+  const el = $("#keybody");
+  try {
+    const ks = await api("/keys");
+    el.innerHTML = (created ? `<div class="card ok">Key <b>${esc(created.name)}</b> (${esc(created.scope)}): <code>${esc(created.key)}</code>
+        <button class="small" id="copykey">Copy</button><div class="meta">Shown once. Use as <code>Authorization: Bearer …</code>.</div></div>` : "")
+      + `<div class="scroll"><table id="ktable"></table></div>
+      <form id="kform" class="row" style="margin-top:8px"><input name="name" placeholder="Key name, e.g. my-webapp" required>
+        <select name="scope"><option>read</option><option>write</option><option>admin</option></select>
+        <button class="primary">Create key</button></form>
+      <p class="meta">read: GETs and search. write: everything else, and MCP. admin: managing keys.</p>`;
+    table($("#ktable"), ks, [["Name", r => `<b>${esc(r.name)}</b><div class="meta">${esc(r.prefix)}…</div>`], ["Scope", r => esc(r.scope)],
+      ["Created", r => fmt(r.created_at)], ["Last used", r => fmt(r.last_used_at) || "never"],
+      ["", r => r.revoked_at ? `<span class="meta">revoked ${fmtDate(r.revoked_at)}</span>` : `<button class="small" data-revoke="${r.id}">Revoke</button>`]]);
+    if (created) $("#copykey").onclick = () => navigator.clipboard.writeText(created.key);
+    $("#kform").onsubmit = async e => {
+      e.preventDefault();
+      try { loadKeys(await api("/keys", {method: "POST", body: JSON.stringify({name: e.target.name.value, scope: e.target.scope.value})})); }
+      catch (err) { e.target.insertAdjacentHTML("afterend", `<p class="bad">${esc(err.message)}</p>`); }
+    };
+  } catch (err) {
+    el.innerHTML = `<p class="meta">${/scope/.test(err.message) ? "Managing keys needs an admin key." : esc(err.message)}</p>`;
+  }
+}
+$("#keybody").addEventListener("click", async e => {
+  const id = e.target.dataset.revoke; if (!id || !armed(e.target)) return;
+  await api(`/keys/${id}`, {method: "DELETE"}); loadKeys();
+});
 
 route();
 </script>
