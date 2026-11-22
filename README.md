@@ -17,7 +17,7 @@ docker compose run --rm docai docai templates sync
 docker compose up -d docai mcp worker                   # REST :8000, MCP :8001, scheduler
 ```
 
-Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8001/mcp`). MCP is also served by the web
+Claude Code picks up `.mcp.json` in this folder (MCP at `http://localhost:8000/mcp`; with `DOCAI_API_KEY` set, export a key as `DOCAI_MCP_KEY` — `docai keys create claude-code --scope write` — or add the server with `claude mcp add --scope local … --header "Authorization: Bearer <key>"`). MCP is also served by the web
 app at `http://localhost:8000/mcp`, so from another machine one tunnel is enough:
 `cloudflared tunnel --url http://localhost:8000`, then
 `claude mcp add --transport http docai-remote https://<tunnel-host>/mcp --header "X-API-Key: <key>"`.

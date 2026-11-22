@@ -96,7 +96,9 @@ class ApiKeyMiddleware:
         self.open_paths = OPEN_PATHS if open_paths is None else open_paths
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["path"] not in self.open_paths and scope["method"] != "OPTIONS":
+        # /.well-known/* stays open (404): a 401 there makes MCP clients start an OAuth sign-in docai doesn't offer
+        if scope["type"] == "http" and scope["path"] not in self.open_paths and scope["method"] != "OPTIONS" \
+                and not scope["path"].startswith("/.well-known/"):
             who = identify(_headers(scope), scope["method"])
             if who is None:
                 await JSONResponse({"detail": "missing or invalid API key"}, status_code=401)(scope, receive, send)

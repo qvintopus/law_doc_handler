@@ -34,6 +34,7 @@ def test_v1_prefix_and_cookie_only_on_get(monkeypatch):
     c = TestClient(app)
     assert c.get("/v1/health").status_code == 200
     assert c.get("/v1/whoami").status_code == 401
+    assert c.get("/.well-known/oauth-protected-resource").status_code == 404   # no OAuth: clients use the key
     r = c.get("/v1/whoami", headers={"X-API-Key": "s3cret"})
     assert r.status_code == 200 and r.json()["scope"] == "admin"
     c.cookies.set("docai_key", "s3cret")
