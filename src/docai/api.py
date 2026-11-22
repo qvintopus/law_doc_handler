@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from . import alerts, embed, files, graph, intake, links, mcp_server, templates, tools
-from .auth import ApiKeyMiddleware
+from .auth import ApiKeyMiddleware, BodyLimitMiddleware, RateLimitMiddleware, VersionPrefixMiddleware
+from .config import settings
 from .search import Scope
 
 # MCP is also served here at /mcp, so one port (and one tunnel) carries the UI, REST and MCP.
@@ -21,11 +22,25 @@ async def lifespan(_app):
         yield
 
 
-app = FastAPI(title="docai", version="0.1.0", description="AI-oriented legal document database", lifespan=lifespan)
+app = FastAPI(title="docai", version="0.1.0", lifespan=lifespan,
+              description="AI-oriented legal document database. Every route is also served under /v1 (use that "
+                          "from other systems). Auth: `Authorization: Bearer <key>` or `X-API-Key`.")
 app.router.routes.extend(_mcp_app.routes)
-# the UI page itself loads (its API calls need the key); /capture only holds a page until it is confirmed in the UI
-app.add_middleware(ApiKeyMiddleware, open_paths={"/health", "/", "/capture"})
+# Middleware, innermost first. The UI page itself loads (its API calls need the key); /capture only holds a page
+# until it is confirmed in the UI.
+_OPEN = {"/health", "/", "/capture"}
+app.add_middleware(RateLimitMiddleware, open_paths=_OPEN)              # per key, so inside auth
+app.add_middleware(ApiKeyMiddleware, open_paths=_OPEN)
 app.add_middleware(links.RequestBaseMiddleware)                      # links in responses use the request's origin
+app.add_middleware(BodyLimitMiddleware)
+if settings().cors_origins:                                          # outside auth: preflights carry no key
+    from fastapi.middleware.cors import CORSMiddleware
+    _origins = [o.strip() for o in settings().cors_origins.split(",") if o.strip()]
+    app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_credentials="*" not in _origins,
+                       allow_methods=["*"], allow_headers=["Authorization", "X-API-Key", "Content-Type",
+                                                           "Mcp-Session-Id", "Mcp-Protocol-Version"],
+                       expose_headers=["Mcp-Session-Id", "Retry-After"])
+app.add_middleware(VersionPrefixMiddleware)                          # outermost: /v1/x → /x
 
 
 class SearchRequest(BaseModel):
@@ -83,6 +98,12 @@ def search(req: SearchRequest):
     return tools.search(req.query, req.scope, req.mode, req.level, req.limit, req.collapse_languages, client="rest",
                         refine=req.refine, strictness=req.strictness, center=req.center, rare_df=req.rare_df,
                         keyword_weight=req.keyword_weight, full_match=req.full_match)
+
+
+@app.post("/search/compact")
+def search_compact(req: SearchRequest):
+    """Same as /search in about half the size (the MCP `search` format): documents listed once, empty fields dropped."""
+    return mcp_server.compact_search(search(req))
 
 
 @app.post("/documents")
@@ -511,3 +532,126 @@ class ListingRequest(BaseModel):
 def check_listing(req: ListingRequest):
     from . import listing
     return listing.check(req.title, req.description, req.marketplace)
+
+
+# ── parity with the MCP tools ──
+@app.get("/references")
+def get_references(source_id: str | None = None, clause_id: int | None = None,
+                   direction: Literal["out", "in"] = "out"):
+    """Links between acts: out = what a source transposes/refers to; in = loaded laws that refer to it."""
+    return tools.get_references(source_id, clause_id, direction)
+
+
+class SummaryRequest(BaseModel):
+    summary: str
+    source_id: str
+    path: str = ""
+    language: str | None = None
+    model: str | None = None
+
+
+@app.get("/summaries")
+def get_summaries(source_id: str | None = None):
+    return tools.get_summaries(source_id)
+
+
+@app.post("/summaries")
+def save_summary(req: SummaryRequest):
+    return _guard(tools.save_summary, req.summary, source_id=req.source_id, path=req.path, language=req.language,
+                  model=req.model or "rest-client")
+
+
+class CollectionRequest(BaseModel):
+    name: str
+    source_ids: list[str]
+    description: str | None = None
+
+
+@app.get("/collections")
+def list_collections():
+    return tools.list_collections()
+
+
+@app.put("/collections/{collection_id}")
+def save_collection(collection_id: str, req: CollectionRequest):
+    return _guard(tools.save_collection, collection_id, req.name, req.source_ids, req.description)
+
+
+@app.get("/sources")
+def list_sources():
+    """Configured sources (sources.yaml) and whether they take uploads (POST /sources/{id}/upload)."""
+    from .ingest import load_manifest, takes_uploads
+    return [{"id": e["id"], "title": e.get("title"), "site": e.get("site"), "url": e.get("url"),
+             "jurisdiction": e.get("jurisdiction"), "enabled": e.get("enabled", True), "uploads": takes_uploads(e)}
+            for e in load_manifest()]
+
+
+@app.post("/sources/{source_id}/upload")
+async def upload_source(source_id: str, request: Request):
+    """multipart/form-data: `file` (HTML, PDF, TXT/MD), optional `language`, `original_url`. For manual and web
+    (marketplace) sources only; same content again changes nothing, new content becomes a new version."""
+    from .ingest import load_manifest, takes_uploads, upload_bytes
+    entry = next((e for e in load_manifest() if e["id"] == source_id), None)
+    if entry is None:
+        raise HTTPException(404, f"unknown source id {source_id}")
+    if not takes_uploads(entry):
+        raise HTTPException(400, f"{source_id} is fetched from its official site; uploads are for manual/web sources")
+    form = await request.form()
+    f = form.get("file")
+    if not hasattr(f, "read"):
+        raise HTTPException(400, "send the document as multipart form field 'file'")
+    return _guard(upload_bytes, entry, await f.read(), f.filename or "upload.html", form.get("language") or None,
+                  form.get("original_url") or None)
+
+
+@app.get("/eval/runs")
+def eval_runs(limit: int = 30):
+    """Golden-set retrieval quality history (`docai eval`)."""
+    from .db import conn
+    with conn() as c:
+        return c.execute("""SELECT id, at, mode, questions, recall_5, recall_10, mrr,
+                                   jsonb_array_length(details) AS rows FROM ops.eval_runs ORDER BY at DESC LIMIT %s""",
+                         (limit,)).fetchall()
+
+
+@app.get("/eval/runs/{run_id}")
+def eval_run(run_id: int):
+    from .db import conn
+    with conn() as c:
+        row = c.execute("SELECT * FROM ops.eval_runs WHERE id=%s", (run_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "no such eval run")
+    return row
+
+
+# ── API keys (admin scope) ──
+class KeyRequest(BaseModel):
+    name: str
+    scope: Literal["read", "write", "admin"] = "read"
+
+
+@app.get("/keys")
+def keys_list():
+    from . import auth
+    return auth.list_keys()
+
+
+@app.post("/keys")
+def keys_create(req: KeyRequest):
+    from . import auth
+    return _guard(auth.create_key, req.name, req.scope)
+
+
+@app.delete("/keys/{key_id}")
+def keys_revoke(key_id: int):
+    from . import auth
+    return _guard(auth.revoke_key, key_id=key_id)
+
+
+@app.get("/whoami")
+def whoami(request: Request):
+    """The key this request used and its scope (handy to test an integration's credentials)."""
+    from . import auth
+    name = (request.scope.get("state") or {}).get("docai_key", "open")
+    return {"key": name, "scope": (auth.identify({k.lower(): v for k, v in request.headers.items()}, "GET") or {}).get("scope"),
+            "auth_enabled": bool(settings().api_key)}

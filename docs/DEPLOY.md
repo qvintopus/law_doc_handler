@@ -46,6 +46,21 @@ compose binds them to 127.0.0.1 only. Claude Code then connects with:
 
 Backups: `pg_dump` of the `docai` database + the `data/files` folder (content-addressed, so rsync is cheap).
 
+## 1b. Integrating another project over the internet
+
+- Base URL: `https://<host>/v1/…` (same routes as unprefixed; OpenAPI at `/openapi.json`, docs at `/docs`).
+  MCP for AI clients: `https://<host>/mcp`.
+- One key per integration: `docai keys create my-app --scope read` (or `POST /keys` with the admin key);
+  `docai keys list`, `docai keys revoke my-app`. Scopes: `read` = GETs and read-only POSTs (`/search`,
+  `/search/compact`, `/documents`, `/clauses`, `/listings/check`); `write` = reviews, uploads, edits and MCP;
+  `admin` = `/keys`. Check a key with `GET /v1/whoami`.
+- Browser apps on another origin: `DOCAI_CORS_ORIGINS`. Limits: `DOCAI_MAX_BODY_MB`, `DOCAI_RATE_LIMIT_PER_MINUTE`
+  (per key, in-process).
+- Push instead of poll: `DOCAI_EVENT_WEBHOOK_URL` (+ `_SECRET`) receives `change.detected` / `crawl.failed` JSON;
+  verify `X-Docai-Signature` = `sha256=` HMAC-SHA256 of `"<X-Docai-Timestamp>.<raw body>"`.
+- Uploads for manual/web sources: `POST /v1/sources/{id}/upload` (multipart `file`, optional `language`,
+  `original_url`); `GET /v1/sources` lists which take uploads.
+
 ## 2. Managed services (when one server is not enough)
 
 | Piece | Local | Cloud option | What to change |

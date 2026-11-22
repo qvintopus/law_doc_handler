@@ -27,6 +27,13 @@ class Settings(BaseSettings):
                                             # :8001 MCP server, CLI); requests use their own origin
     api_key: str | None = None              # when set, REST + MCP require it (Bearer or X-API-Key)
     mcp_allowed_hosts: str | None = None    # extra Host names MCP accepts when no api_key is set (comma-separated)
+    # internet exposure (see docs/DEPLOY.md)
+    cors_origins: str | None = None         # comma-separated browser origins allowed to call the API ("*" = any)
+    max_body_mb: float = 25.0               # request body limit (uploads included)
+    rate_limit_per_minute: int = 240        # per API key (or client IP without one); 0 = off
+    # structured JSON events for other systems (change.detected, crawl.failed), HMAC-signed with the secret
+    event_webhook_url: str | None = None
+    event_webhook_secret: str | None = None
     # notices (all optional; without them notices are only logged in ops.notifications)
     notify_webhook: str | None = None       # Slack/Mattermost/Discord incoming webhook URL
     notify_email_to: str | None = None

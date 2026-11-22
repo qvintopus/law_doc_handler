@@ -13,6 +13,27 @@ crawl_app = typer.Typer(no_args_is_help=True, help="Crawl state and status")
 app.add_typer(crawl_app, name="crawl")
 tpl_app = typer.Typer(no_args_is_help=True, help="Document templates")
 app.add_typer(tpl_app, name="templates")
+keys_app = typer.Typer(no_args_is_help=True, help="Named API keys for outside integrations (DOCAI_API_KEY = admin)")
+app.add_typer(keys_app, name="keys")
+
+
+@keys_app.command("create")
+def keys_create(name: str, scope: str = typer.Option("read", help="read | write | admin")):
+    """Create a key (printed once)."""
+    from .auth import create_key
+    _print(create_key(name, scope))
+
+
+@keys_app.command("list")
+def keys_list():
+    from .auth import list_keys
+    _table(list_keys(), ["id", "name", "scope", "prefix", "last_used_at", "revoked_at"])
+
+
+@keys_app.command("revoke")
+def keys_revoke(name: str):
+    from .auth import revoke_key
+    _print(revoke_key(name=name))
 
 
 @tpl_app.command("sync")
