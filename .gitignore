@@ -2,13 +2,7 @@
 .venv/
 __pycache__/
 *.pyc
-# data/: law documents (snapshots) and the DB dump are committed so a clone carries them;
-# generated drafts and anything else under data/ stay local.
-data/*
-!data/files/
-data/files/*
-!data/files/snapshots/
-!data/files/templates/
-!data/db/
+# data/ (law snapshots, uploads, drafts, DB dump) is not in git: move it with rsync / backups (docs/DEPLOY.md)
+data/
 .pytest_cache/
 backups/

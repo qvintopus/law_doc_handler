@@ -5,13 +5,14 @@ and that the API must be protected. Nothing below is needed for local use.
 
 ## 0. Moving the local setup to another machine (e.g. one with a GPU)
 
-The repo carries the fetched law documents (`data/files/snapshots/`, content-addressed) and a database dump
-(`data/db/docai.dump`: documents, clauses, crawl state, templates). Refresh the dump before committing:
+Data is not in git (the dump with vectors is ~100 MB and grows). `data/` holds the fetched law documents and
+uploads (`data/files/`, content-addressed) and the database dump (`data/db/docai.dump`: documents, clauses, vectors,
+crawl state, templates). Copy it alongside the repo:
 
 ```bash
 # old machine
 docker compose exec -T postgres pg_dump -U docai -Fc docai > data/db/docai.dump
-git add data/db data/files && git commit -m "Update law data" && git push
+rsync -a --info=progress2 data/ newhost:law_doc_handler/data/      # or restore from ./backups + a files copy
 # new machine (repo cloned, .env copied, NVIDIA driver + nvidia-container-toolkit installed)
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d postgres embeddings gotenberg
 docker compose exec -T postgres pg_restore -U docai -d docai --clean --if-exists < data/db/docai.dump
