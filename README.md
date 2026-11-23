@@ -32,6 +32,30 @@ The embedding service runs on CPU (~1.3 clauses/s on 8 cores; ~5 GB RAM). Use `-
 later for big batches. With an NVIDIA GPU: set `TEI_IMAGE_TAG` in `.env` for the card and start with
 `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d` (roughly 20–50× faster).
 
+## Day-to-day (after setup)
+
+Code is baked into the image: rebuild after any pull/edit.
+
+```bash
+d="docker compose run --rm docai docai"
+docker compose up -d                                   # start everything (worker crawls on schedule)
+curl -s localhost:8000/health                          # 200 = REST + MCP up; UI at http://localhost:8000/
+git pull && docker compose build && docker compose up -d && $d migrate   # update code + schema
+$d ingest --only eu-dsa                                # refresh one source now (--force ignores schedule)
+$d ingest --rebuild --only eu-ucpd                     # re-parse stored snapshots after a parser fix
+$d crawl status                                        # per-source health; `crawl failed` for blocked URLs
+$d changes                                             # changes awaiting review
+$d upload allegro-zalacznik-1 page.mhtml --lang pl     # site blocks bots → load a saved page
+$d search "right of withdrawal" --source eu-crd
+$d eval --fail-below recall@10=0.9                     # search quality gate
+docker compose logs -f worker                          # scheduler / job output
+```
+
+Tests: `DOCAI_DATABASE_URL=postgresql://docai:docai@localhost:5433/docai uv run pytest -q` (DB tests skip without it).
+Claude Code: `/mcp` should list `docai` as connected; if auth fails, check `DOCAI_MCP_KEY` matches a key from
+`$d keys create …`. Sites with anti-bot protection (Allegro / DataDome) report `blocked`: use the UI's
+"Send to docai" button or `upload`.
+
 ## Commands
 
 | Command | What it does |

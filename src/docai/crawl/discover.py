@@ -19,6 +19,7 @@ language, jurisdiction and tags (+ `from:<parent>`); `load_manifest()` adds the 
 schedule, versioned and diffed like any source. A URL that is already another manifest entry's `url` is left to
 that entry. Links that disappear get `gone_at`; their documents stay.
 """
+import hashlib
 import logging
 import re
 from urllib.parse import urljoin, urlsplit
@@ -83,6 +84,24 @@ def child_id(parent_id: str, url: str) -> str:
     return f"{parent_id}--{slug(tail, 60)}"
 
 
+def _assign_id(c, parent_id: str, url: str, taken: dict[str, str]) -> str:
+    """Stable child id for (parent, url): the stored one if known, else child_id(); when two URLs slug to the same
+    id (long paths/queries are truncated), the later one gets a short URL hash so ids stay unique."""
+    r = c.execute("SELECT child_id FROM crawl.discovered WHERE parent_id=%s AND url=%s", (parent_id, url)).fetchone()
+    if r:
+        cid = r["child_id"]
+    else:
+        cid = child_id(parent_id, url)
+        owner = taken.get(cid)
+        if owner is None:
+            row = c.execute("SELECT url FROM crawl.discovered WHERE child_id=%s", (cid,)).fetchone()
+            owner = row["url"] if row else None
+        if owner is not None and owner != url:
+            cid = f"{cid}-{hashlib.sha1(url.encode()).hexdigest()[:8]}"
+    taken[cid] = url
+    return cid
+
+
 def child_entry(parent: dict, url: str, child: str, title: str | None) -> dict:
     keep = ("site", "fetch", "language", "jurisdiction", "schedule", "respect_robots")
     e = {k: parent[k] for k in keep if k in parent}
@@ -115,12 +134,13 @@ def children(parents: list[dict]) -> list[dict]:
 def record(parent: dict, found: list[tuple[str, str]], complete: bool) -> list[dict]:
     """Store what the start pages link to; returns the child entries. `complete` = every start page was read,
     so links not seen now are marked gone."""
+    taken: dict[str, str] = {}
     with conn() as c:
         for url, title in found:
             c.execute("""INSERT INTO crawl.discovered (parent_id, url, child_id, title) VALUES (%s,%s,%s,%s)
                          ON CONFLICT (parent_id, url) DO UPDATE SET last_seen = now(), gone_at = NULL,
                            title = coalesce(nullif(EXCLUDED.title, ''), crawl.discovered.title)""",
-                      (parent["id"], url, child_id(parent["id"], url), title or None))
+                      (parent["id"], url, _assign_id(c, parent["id"], url, taken), title or None))
         if complete:
             c.execute("""UPDATE crawl.discovered SET gone_at = now()
                          WHERE parent_id = %s AND gone_at IS NULL AND NOT (url = ANY(%s))""",
@@ -134,7 +154,7 @@ def add_child(parent: dict, url: str, title: str | None = None) -> dict:
     with conn() as c:
         c.execute("""INSERT INTO crawl.discovered (parent_id, url, child_id, title) VALUES (%s,%s,%s,%s)
                      ON CONFLICT (parent_id, url) DO UPDATE SET last_seen = now(), gone_at = NULL""",
-                  (parent["id"], url, child_id(parent["id"], url), title))
+                  (parent["id"], url, _assign_id(c, parent["id"], url, {}), title))
         r = c.execute("SELECT child_id, title FROM crawl.discovered WHERE parent_id=%s AND url=%s",
                       (parent["id"], url)).fetchone()
     return child_entry(parent, url, r["child_id"], r["title"])
