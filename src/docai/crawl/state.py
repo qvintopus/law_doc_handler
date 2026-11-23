@@ -117,11 +117,28 @@ def _log(c, run_id, url_id, result, status=None, nbytes=None, ms=None, error=Non
                  VALUES (%s,%s,%s,%s,%s,%s,%s)""", (run_id, url_id, result, status, nbytes, ms, error))
 
 
+def _same(u: dict, chash: str, phash: str | None) -> bool:
+    """Same content as the stored snapshot when either key matches: the main-content key (page chrome, session ids,
+    hidden widgets changed) or the whole-page key (same page, but a parser fix changed what was extracted)."""
+    return bool((u.get("content_hash") and chash == u["content_hash"])
+                or (phash and phash in (u.get("page_hash"), u.get("content_hash"))))
+
+
+def _challenge(r) -> str | None:
+    ct = (r.content_type or "").lower()
+    if not r.data or ("html" not in ct and r.data.lstrip()[:1] != b"<"):
+        return None
+    from .browser import challenge
+    return challenge(r.status, r.data)
+
+
 def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
               clean_hash: Callable[[bytes, str | None], str], force: bool = False,
               respect_robots: bool = True, fetch_as: str | None = None,
-              headers: dict | None = None) -> FetchOutcome:
-    """fetch_as/headers: download from another URL than the one tracked (e.g. Cellar for a EUR-Lex link)."""
+              headers: dict | None = None,
+              page_hash: Callable[[bytes, str | None], str] | None = None) -> FetchOutcome:
+    """fetch_as/headers: download from another URL than the one tracked (e.g. Cellar for a EUR-Lex link).
+    clean_hash = main-content key; page_hash = whole-page text key (see _same)."""
     s = settings()
     has_snapshot = u["last_snapshot_id"] is not None
 
@@ -143,6 +160,15 @@ def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
                     respect_robots=respect_robots, extra_headers=headers)
     cap = max(base_interval, min(base_interval * 8, s.max_interval_days * 86400))
     interval = u["interval_seconds"] or base_interval
+    # A bot wall / captcha served with 200 is not the page: never store or compare it. With a good snapshot it is
+    # a transient failure (retried with backoff, current version kept); without one the URL is blocked.
+    from dataclasses import replace
+    if r.result == "ok" and (why := _challenge(r)):
+        r = replace(r, result="failed" if has_snapshot else "blocked", data=b"",
+                    error=f"bot challenge page ({why}); kept the last good snapshot" if has_snapshot else
+                    f"bot challenge page ({why}): use the Send to docai button or upload")
+    elif r.result == "blocked" and has_snapshot and "robots.txt" not in (r.error or ""):
+        r = replace(r, result="failed", error=f"{r.error}; kept the last good snapshot")
 
     with conn() as c:
         common = dict(id=u["id"], status=r.status)
@@ -172,13 +198,15 @@ def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
 
         # 200: Rule 4 — same cleaned content?
         chash = clean_hash(r.data, r.content_type)
+        phash = page_hash(r.data, r.content_type) if page_hash else None
         etag, lm = r.headers.get("etag"), r.headers.get("last-modified")
-        if has_snapshot and chash == u["content_hash"]:
+        if has_snapshot and _same(u, chash, phash):
             interval = min(interval * 2, cap)
             c.execute("""UPDATE crawl.urls SET status='unchanged', http_status=%(status)s, fail_count=0, last_error=NULL,
                          etag=%(etag)s, last_modified=%(lm)s, last_fetched_at=now(), interval_seconds=%(i)s,
+                         content_hash=%(h)s, page_hash=%(ph)s,
                          next_fetch_at=now() + make_interval(secs => %(i)s), locked_by=NULL, locked_until=NULL
-                         WHERE id=%(id)s""", {**common, "etag": etag, "lm": lm, "i": interval})
+                         WHERE id=%(id)s""", {**common, "etag": etag, "lm": lm, "i": interval, "h": chash, "ph": phash})
             _log(c, run_id, u["id"], "unchanged", r.status, len(r.data), r.duration_ms)
             return FetchOutcome("unchanged", u["last_snapshot_id"], False)
 
@@ -190,23 +218,26 @@ def fetch_url(fetcher: Fetcher, run_id: int, u: dict, base_interval: int,
         ).fetchone()["id"]
         result = "changed" if has_snapshot else "new"
         c.execute("""UPDATE crawl.urls SET status=%(st)s, http_status=%(status)s, fail_count=0, last_error=NULL,
-                     etag=%(etag)s, last_modified=%(lm)s, content_hash=%(h)s, last_snapshot_id=%(snap)s,
+                     etag=%(etag)s, last_modified=%(lm)s, content_hash=%(h)s, page_hash=%(ph)s, last_snapshot_id=%(snap)s,
                      last_fetched_at=now(), last_changed_at=now(), interval_seconds=%(i)s,
                      next_fetch_at=now() + make_interval(secs => %(i)s), locked_by=NULL, locked_until=NULL
                      WHERE id=%(id)s""",
                   {**common, "st": "changed" if has_snapshot else "fetched", "etag": etag, "lm": lm,
-                   "h": chash, "snap": snap, "i": base_interval})
+                   "h": chash, "ph": phash, "snap": snap, "i": base_interval})
         _log(c, run_id, u["id"], result, r.status, len(r.data), r.duration_ms)
         return FetchOutcome(result, snap, True)
 
 
 def record_upload(run_id: int, u: dict, data: bytes, content_type: str,
-                  clean_hash: Callable[[bytes, str | None], str], filename: str) -> FetchOutcome:
+                  clean_hash: Callable[[bytes, str | None], str], filename: str,
+                  page_hash: Callable[[bytes, str | None], str] | None = None) -> FetchOutcome:
     """A manually supplied file goes through the same snapshot/hash rules as a fetch."""
     chash = clean_hash(data, content_type)
+    phash = page_hash(data, content_type) if page_hash else None
     with conn() as c:
-        if u["last_snapshot_id"] is not None and chash == u["content_hash"]:
-            c.execute("UPDATE crawl.urls SET status='unchanged', last_fetched_at=now() WHERE id=%s", (u["id"],))
+        if u["last_snapshot_id"] is not None and _same(u, chash, phash):
+            c.execute("""UPDATE crawl.urls SET status='unchanged', content_hash=%s, page_hash=%s, last_fetched_at=now()
+                         WHERE id=%s""", (chash, phash, u["id"]))
             _log(c, run_id, u["id"], "unchanged", None, len(data), 0)
             return FetchOutcome("unchanged", u["last_snapshot_id"], False)
         ref, raw_hash = files.put(data, content_type)
@@ -215,9 +246,9 @@ def record_upload(run_id: int, u: dict, data: bytes, content_type: str,
                VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (u["id"], chash, raw_hash, ref, content_type, len(data), Jsonb({"uploaded_file": filename})),
         ).fetchone()["id"]
-        c.execute("""UPDATE crawl.urls SET status=%s, content_hash=%s, last_snapshot_id=%s, last_fetched_at=now(),
-                     last_changed_at=now(), fail_count=0, last_error=NULL WHERE id=%s""",
-                  ("changed" if u["last_snapshot_id"] else "fetched", chash, snap, u["id"]))
+        c.execute("""UPDATE crawl.urls SET status=%s, content_hash=%s, page_hash=%s, last_snapshot_id=%s,
+                     last_fetched_at=now(), last_changed_at=now(), fail_count=0, last_error=NULL WHERE id=%s""",
+                  ("changed" if u["last_snapshot_id"] else "fetched", chash, phash, snap, u["id"]))
         _log(c, run_id, u["id"], "uploaded", None, len(data), 0)
         return FetchOutcome("uploaded", snap, True)
 

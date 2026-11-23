@@ -77,6 +77,11 @@ def takes_uploads(entry: dict) -> bool:
     return entry.get("mode") == "manual" or entry.get("site") == "webdoc"
 
 
+def _hasher(reader, entry: dict, language: str):
+    """Snapshot comparison key for this source/language: the parsed main content (see Reader.content_hash)."""
+    return lambda data, ct: reader.content_hash(data, ct, entry, language)
+
+
 def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigger: str = "manual",
                  do_embed: bool = True, fetcher: Fetcher | None = None, rebuild: bool = False) -> dict:
     """rebuild=True re-parses stored snapshots and replaces the current version in place (after a parser
@@ -103,9 +108,9 @@ def ingest_entry(entry: dict, force: bool = False, reparse: bool = False, trigge
             getter = fetcher_for(entry, http)
             for t in reader.targets(entry):
                 u = state.ensure_url(entry["id"], t.url, t.role, t.language)
-                out = state.fetch_url(getter, run_id, u, base, reader.clean_hash, force=force,
+                out = state.fetch_url(getter, run_id, u, base, _hasher(reader, entry, t.language), force=force,
                                       respect_robots=entry.get("respect_robots", True),
-                                      fetch_as=t.fetch, headers=t.headers)
+                                      fetch_as=t.fetch, headers=t.headers, page_hash=reader.clean_hash)
                 stats[out.result] = stats.get(out.result, 0) + 1
                 if out.result in ("new", "changed"):
                     stats["fetched"] += 1
@@ -277,7 +282,8 @@ def upload_bytes(entry: dict, data: bytes, filename: str, language: str | None =
         ct = CONTENT_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
         url = original_url or entry.get("url") or f"upload://{entry['id']}/{lang}"
         u = state.ensure_url(entry["id"], url, "html", lang)
-        out = state.record_upload(run_id, u, data, ct, reader.clean_hash, Path(filename).name)
+        out = state.record_upload(run_id, u, data, ct, _hasher(reader, entry, lang), Path(filename).name,
+                                 page_hash=reader.clean_hash)
         stats[out.result] = stats.get(out.result, 0) + 1
         redo = reprocess and not out.changed        # same content re-parsed in place (e.g. after a parser fix)
         _process(entry, reader, {lang: {"html": (out.snapshot_id, out.changed)}}, stats, reparse=redo,

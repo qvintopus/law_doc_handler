@@ -13,7 +13,7 @@ from . import files
 from .crawl import discover, state
 from .crawl.urls import normalize
 from .db import conn
-from .ingest import CONTENT_TYPES, entry_for_url, hand_only, load_manifest, takes_uploads, upload_bytes
+from .ingest import CONTENT_TYPES, hand_only, load_manifest, takes_uploads, upload_bytes
 
 log = logging.getLogger(__name__)
 MAX_FILE = 25 * 1024 * 1024

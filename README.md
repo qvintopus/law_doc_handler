@@ -191,9 +191,16 @@ national law before EU acts, each EU definition once, with citation and links.
 1. URLs are normalized and stored once in `crawl.urls`.
 2. Not due (`next_fetch_at` in the future) → skipped; `--force` bypasses.
 3. Conditional GET with stored ETag / Last-Modified → `304` downloads nothing.
-4. Same cleaned-content hash → `unchanged`: no snapshot, no parse.
-5. Same parsed structure → no new document version.
-6. Same clause text → embedding copied, not recomputed.
+4. Bot walls / captchas served as `200` (Cloudflare, DataDome, eBay "Security Measure", …) are never stored or
+   compared: with a good snapshot it is a transient failure (retried with backoff, current version kept), without
+   one the URL is `blocked` (Send to docai / upload).
+5. Same content → `unchanged`: no snapshot, no parse. Two keys per URL, either match counts:
+   `content_hash` = the parsed main content (clause paths + text; nav, header/footer, hidden elements, `<template>`,
+   `display:none` and the manifest's `exclude: [css…]` are not part of it) and `page_hash` = whole-page text.
+   Page chrome / session ids / rotating widgets move only `page_hash`; a parser fix moves only `content_hash`;
+   a real edit moves both. Add `exclude:` for widgets that sit inside the main content (inherited by crawl children).
+6. Same parsed structure → no new document version.
+7. Same clause text → embedding copied, not recomputed.
 
 Unchanged fetches double the recrawl interval (capped); a change resets it to the source's schedule.
 A real change creates a new version (old one gets `valid_to`), a clause-level diff in `crawl.changes`, a notice,

@@ -42,6 +42,20 @@ class Reader:
             return hashlib.sha256(text.encode()).hexdigest()
         return hashlib.sha256(data).hexdigest()
 
+    def content_hash(self, data: bytes, content_type: str | None, entry: dict, language: str) -> str:
+        """Hash of the main content as parsed (clause paths + text): navigation, banners, session ids and other page
+        chrome outside the parsed document never count as a change. Falls back to clean_hash() for PDFs and when
+        the parser finds no clauses (e.g. an error page), so those are still compared."""
+        ct = (content_type or "").lower()
+        if "pdf" in ct or data[:5] == b"%PDF-":
+            return self.clean_hash(data, content_type)
+        try:
+            from ..model import flatten, structure_hash
+            rows = flatten(self.parse(data, entry, language).nodes)
+        except Exception:
+            rows = []
+        return f"c:{structure_hash(rows)}" if rows else self.clean_hash(data, content_type)
+
 
 def html_doc(data: bytes):
     """Parse HTML bytes. Valid UTF-8 is decoded as UTF-8 whatever the page declares (old EUR-Lex pages say

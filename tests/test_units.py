@@ -4,7 +4,6 @@ from docai.crawl.urls import normalize
 from docai.model import flatten
 from docai.pages import map_pages
 from docai.sites import get_reader
-from docai.sites.eurlex import apply_parts
 
 HTML = b"""<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><link rel="canonical" href="https://eur-lex.europa.eu/eli/reg/2099/1/oj/eng"/></head><body>
 <p class="oj-doc-ti">REGULATION (EU) 2099/1 on testing</p>

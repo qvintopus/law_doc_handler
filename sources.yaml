@@ -357,6 +357,7 @@ sources:
     title: eBay motor vehicle parts policy
     url: https://www.ebay.com/help/policies/prohibited-restricted-items/motor-vehicle-parts-accessories-policy?id=4293
     discover: {within: /help/policies, max_pages: 15}
+    exclude: [.contact_container, .sugg-articles]   # "Need more help" panel, rotating "You might also be interested in"
     schedule: weekly
     language: en
     jurisdiction: platform:ebay

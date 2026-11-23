@@ -103,7 +103,7 @@ def _assign_id(c, parent_id: str, url: str, taken: dict[str, str]) -> str:
 
 
 def child_entry(parent: dict, url: str, child: str, title: str | None) -> dict:
-    keep = ("site", "fetch", "language", "jurisdiction", "schedule", "respect_robots")
+    keep = ("site", "fetch", "language", "jurisdiction", "schedule", "respect_robots", "exclude")
     e = {k: parent[k] for k in keep if k in parent}
     words = f"{url} {title or ''}".lower()
     e.update({

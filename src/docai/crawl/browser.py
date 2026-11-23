@@ -25,7 +25,11 @@ BLOCK_HINT = ("site blocks automated browsers: open the page in your browser and
 # Bot-challenge pages (Cloudflare, DataDome, PerimeterX, Imperva, AWS WAF, generic CAPTCHAs)
 CHALLENGE = re.compile(
     rb"(?i)<title>\s*just a moment|cf-chl-|challenges\.cloudflare\.com|captcha-delivery\.com|geo\.captcha|"
-    rb"datadome|px-captcha|_incapsula_resource|awswaf|g-recaptcha|h-captcha|hcaptcha\.com/1/api")
+    rb"datadome|px-captcha|_incapsula_resource|awswaf|g-recaptcha|h-captcha|hcaptcha\.com/1/api|captcha_form")
+# A wall's own title: decisive even on pages padded with cookie banners and scripts.
+CHALLENGE_TITLE = re.compile(
+    rb"(?i)<title[^>]*>\s*(?:security measure|access denied|attention required|pardon our interruption|"
+    rb"are you a robot|just a moment)")
 
 
 def challenge(status: int | None, data: bytes, error: str | None = None) -> str | None:
@@ -33,6 +37,8 @@ def challenge(status: int | None, data: bytes, error: str | None = None) -> str 
     if error and re.search(r"(?i)anti-bot|captcha|blocked", error):
         return error
     head = data[:200_000]
+    if CHALLENGE_TITLE.search(head[:20_000]):
+        return "bot challenge page"
     if CHALLENGE.search(head) and len(_text(head)) < 3000:
         return "bot challenge page"
     if status in (401, 403, 429):

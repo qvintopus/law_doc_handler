@@ -3,7 +3,6 @@
 text, effective date, provenance and the affected items. A lawyer reviews it and adds the impact note."""
 import json
 import logging
-import uuid
 
 from psycopg.types.json import Jsonb
 

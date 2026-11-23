@@ -10,21 +10,45 @@ import io
 import re
 import unicodedata
 
-from lxml import html as lhtml
 
 from ..model import Node, ParsedDoc, clean
 from .base import Reader, Target, html_doc, register
 
 DROP = "//script|//style|//noscript|//nav|//header|//footer|//aside|//form|//svg|//button|//comment()"
+# Content the page does not show (lazy widgets, collapsed help panels): differs between fetches, never the document.
+HIDDEN = ("//*[@hidden] | //*[@aria-hidden='true'] | //template | "
+          "//*[contains(concat(' ', normalize-space(@class), ' '), ' hide ') or "
+          "contains(concat(' ', normalize-space(@class), ' '), ' hidden ')] | "
+          "//*[contains(translate(@style, ' ', ''), 'display:none')]")
 HEADING_NUM = re.compile(
     r"^\s*(?:(§+\s*\d+[a-z]?)|((?:Article|Artykuł|Art\.|Pants|Straipsnis|Paragrahv|Статья)\s*\d+[a-z]?)"
-    r"|((?:Załącznik|Annex|Appendix|Pielikums|Priedas|Lisa|Приложение)\s*(?:nr\.?\s*)?\d+)|(\d+(?:\.\d+)*)\.?)(?=\s|$)",
+    r"|((?:Załącznik|Annex|Appendix|Pielikums|Priedas|Lisa|Приложение)\s*(?:nr\.?\s*)?\d+)|(\d+(?:\.\d+)*))\.?(?=\s|$)",
     re.I)
-PARA_NUM = re.compile(r"^\s*(\d+(?:\.\d+)*)[.)]\s+")
+# A page's own table of contents repeats the headings below it: not clauses.
+TOC = re.compile(r"(?i)^(?:table of contents|contents|on this page|spis treści|satura rādītājs|turinys|sisukord|"
+                 r"содержание|inhaltsverzeichnis)$")
+NUM_ONLY = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.)]?|[a-z][.)]|\(\w{1,4}\))\s*$")   # '4.1.' alone, its text follows
+PARA_NUM = re.compile(r"^\s*(\d+(?:\.\d+)+|\d+(?=[.)]))[.)]?\s+")    # '4.1. ', '4) ', '11.3.1 ' (not '2023 ')
+PSEUDO_HEADING = re.compile(r"^[^\n]{1,100}$(?<![.;:!?)\]])")                # short line, no closing punctuation
+
+
+def _content_roots(doc) -> list:
+    """<main> / <article> / role=main when it really holds the document; some sites (Allegro) put only breadcrumbs
+    in <main> and the terms beside it, so a landmark with under a third of the page text falls back to <body>."""
+    body = (doc.xpath("//body") or [doc])[0]
+    total = len(clean(body.text_content()))
+    for xp in ("//main", "//article", "//*[@role='main']"):
+        found = doc.xpath(xp)
+        if found and sum(len(clean(e.text_content())) for e in found) >= max(200, total / 3):
+            return found
+    return [body]
+
+
+_TRANSLIT = str.maketrans({"ł": "l", "ø": "o", "đ": "d", "ß": "ss", "æ": "ae", "œ": "oe", "ı": "i"})
 
 
 def slug(s: str, n: int = 48) -> str:
-    s = unicodedata.normalize("NFKD", s.lower())
+    s = unicodedata.normalize("NFKD", s.lower().translate(_TRANSLIT))
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     s = re.sub(r"[^a-z0-9а-яё]+", "-", s).strip("-")
     return s[:n].rstrip("-") or "section"
@@ -49,10 +73,20 @@ class _Builder:
         self.roots: list[Node] = []
         self.stack: list[tuple[int, Node]] = []
         self.counters: dict[str, int] = {}
+        self.toc_level: int | None = None          # inside a table of contents (skipped)
+        self.pending: str | None = None            # a paragraph number printed apart from its text
 
     def heading(self, level: int, text: str):
         text = clean(text)
         if not text:
+            return
+        self.pending = None
+        if self.toc_level is not None:
+            if level > self.toc_level:
+                return
+            self.toc_level = None
+        if TOC.match(text.rstrip(":")):
+            self.toc_level = level
             return
         if level == 1 and self.title is None and not self.roots:
             self.title = text            # the page's h1 is the document title, not a section
@@ -69,8 +103,13 @@ class _Builder:
 
     def block(self, text: str, kind: str = "paragraph"):
         text = clean(text) if kind == "paragraph" else "\n".join(clean(x) for x in text.splitlines() if clean(x))
-        if not text:
+        if not text or self.toc_level is not None:
             return
+        if kind == "paragraph" and NUM_ONLY.match(text):
+            self.pending = text
+            return
+        if self.pending:
+            text, self.pending = f"{self.pending} {text}", None
         parent = self.stack[-1][1] if self.stack else None
         siblings = parent.children if parent else self.roots
         if kind == "list" and siblings and siblings[-1].level == "paragraph" and siblings[-1].text.endswith(":"):
@@ -78,6 +117,10 @@ class _Builder:
             return
         base = parent.path if parent else ""
         m = PARA_NUM.match(text) if kind == "paragraph" else None
+        if (not m and siblings and siblings[-1].level == "paragraph" and siblings[-1].label
+                and not (kind == "paragraph" and PSEUDO_HEADING.match(text))):
+            siblings[-1].text += "\n" + text     # continuation of '5.4. …' (its points, follow-on sentences)
+            return
         if m:
             num = m[1]
             path = f"{base} {num}".strip() if not (base and num.startswith(base.split()[-1] + ".")) else num
@@ -111,13 +154,14 @@ class WebDoc(Reader):
     # ── HTML ──
     def _parse_html(self, data: bytes, entry: dict) -> tuple[str, list[Node]]:
         doc = html_doc(data)
-        for bad in doc.xpath(DROP):
+        title = clean(" ".join(doc.xpath("//title//text()")))
+        # manifest `exclude: [css, ...]`: page parts that are not the document (help widgets, "related" boxes)
+        excluded = [el for css in entry.get("exclude") or [] for el in doc.cssselect(css)]
+        for bad in [*doc.xpath(DROP), *doc.xpath(HIDDEN), *excluded]:
             if bad.getparent() is not None:
                 bad.drop_tree()
-        title = clean(" ".join(doc.xpath("//title//text()")))
         sel = entry.get("content_selector")
-        roots = doc.cssselect(sel) if sel else (doc.xpath("//main") or doc.xpath("//article")
-                                                or doc.xpath("//*[@role='main']") or doc.xpath("//body") or [doc])
+        roots = doc.cssselect(sel) if sel else _content_roots(doc)
         b = _Builder()
 
         def walk(el):
